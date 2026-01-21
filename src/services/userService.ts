@@ -1,7 +1,4 @@
-import { mockUsers } from './mockData';
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-
-console.log('🔗 UserService API Base URL:', API_BASE_URL);
+import { supabase } from '@/lib/supabase';
 
 export interface User {
   _id: string;
@@ -31,145 +28,196 @@ export interface UpdateUserRequest {
   role?: 'Admin' | 'Manager' | 'User';
 }
 
-export interface ApiResponse<T> {
-  success: boolean;
-  message: string;
-  data?: T;
-  error?: string;
-  details?: any;
-}
-
-// API Helper function
-const apiCall = async (endpoint: string, options: RequestInit = {}) => {
-  try {
-    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
-      credentials: 'include',
-      headers: {
-        'Content-Type': 'application/json',
-        ...options.headers,
-      },
-      ...options,
-    });
-
-    const data = await response.json();
-
-    if (!response.ok) {
-      // Enhanced error handling with detailed validation errors
-      let errorMessage = data.message || `HTTP error! status: ${response.status}`;
-
-      if (data.details && Array.isArray(data.details)) {
-        const validationErrors = data.details.map((detail: any) =>
-          `${detail.field}: ${detail.message}`
-        ).join(', ');
-        errorMessage = `Validation errors: ${validationErrors}`;
-      }
-
-      console.error(`API Error Details (${endpoint}):`, {
-        status: response.status,
-        message: data.message,
-        error: data.error,
-        details: data.details
-      });
-
-      throw new Error(errorMessage);
-    }
-
-    return data;
-  } catch (error) {
-    console.error(`API Error (${endpoint}):`, error);
-    throw error;
-  }
-};
-
 class UserService {
-  // Get current user profile (Mock: always return the first admin user)
+  // Get current user profile 
   async getCurrentUser(): Promise<User | null> {
-    // Simulate API delay
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const token = localStorage.getItem('token');
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) return null;
 
-    // Simple mock auth logic: if token exists, return mock user, else null
-    // In a real app we'd decode the token
-    if (token) {
-      // Return Admin by default for development convenience
-      return mockUsers[0];
-    }
-    return null;
+    return this.getUserById(user.id);
   }
 
-  // Get all users (team members)
+  // Get all users (profiles)
   async getAllUsers(): Promise<User[]> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    return [...mockUsers];
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*');
+
+    if (error) {
+      console.error('Error fetching users:', error);
+      return [];
+    }
+
+    return data.map(profile => ({
+      _id: profile.id,
+      fullName: profile.full_name,
+      email: profile.email,
+      contact: profile.contact || '',
+      address: profile.address || '',
+      role: profile.role,
+      createdAt: profile.created_at,
+      updatedAt: profile.updated_at
+    }));
   }
 
   // Get user by ID
   async getUserById(id: string): Promise<User | null> {
-    await new Promise(resolve => setTimeout(resolve, 200));
-    return mockUsers.find(u => u._id === id) || null;
+    const { data, error } = await supabase
+      .from('profiles')
+      .select('*')
+      .eq('id', id)
+      .single();
+
+    if (error || !data) {
+      if (error?.code !== 'PGRST116') { // Ignore not found error
+        console.error('Error fetching user:', error);
+      }
+      return null;
+    }
+
+    return {
+      _id: data.id,
+      fullName: data.full_name,
+      email: data.email,
+      contact: data.contact || '',
+      address: data.address || '',
+      role: data.role,
+      createdAt: data.created_at,
+      updatedAt: data.updated_at
+    };
   }
 
-  // Create new user
+  // Create new user (Sign up via Supabase Auth)
   async createUser(userData: CreateUserRequest): Promise<User> {
-    await new Promise(resolve => setTimeout(resolve, 800));
-
-    const newUser: User = {
-      _id: `user-${Date.now()}`,
-      fullName: userData.fullName,
+    // 1. Create Auth User
+    const { data, error } = await supabase.auth.signUp({
       email: userData.email,
+      password: userData.password,
+      options: {
+        data: {
+          full_name: userData.fullName
+        }
+      }
+    });
+
+    if (error) throw new Error(error.message);
+    if (!data.user) throw new Error('Failed to create user');
+
+    // 2. Profile is created automatically via Trigger (handle_new_user)
+    // But we might need to update extra fields like contact/address/role if trigger only sets defaults
+    // Note: Trigger usually sets Role to 'User'. Need to update if admin wants to create Admin/Manager.
+
+    // Wait a bit for trigger? Or just update.
+
+    const updates: any = {
+      full_name: userData.fullName,
+      role: userData.role,
       contact: userData.contact,
       address: userData.address,
-      role: userData.role,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+      updated_at: new Date().toISOString()
     };
 
-    mockUsers.push(newUser);
-    return newUser;
+    const { data: profile, error: profileError } = await supabase
+      .from('profiles')
+      .update(updates)
+      .eq('id', data.user.id)
+      .select()
+      .single();
+
+    if (profileError) throw new Error(profileError.message);
+
+    return {
+      _id: profile.id,
+      fullName: profile.full_name,
+      email: profile.email,
+      contact: profile.contact || '',
+      address: profile.address || '',
+      role: profile.role,
+      createdAt: profile.created_at,
+      updatedAt: profile.updated_at
+    };
   }
 
   // Update user
   async updateUser(id: string, userData: UpdateUserRequest): Promise<User> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-
-    const userIndex = mockUsers.findIndex(u => u._id === id);
-    if (userIndex === -1) throw new Error('User not found');
-
-    mockUsers[userIndex] = {
-      ...mockUsers[userIndex],
-      ...userData,
-      updatedAt: new Date().toISOString()
+    const updates: any = {
+      updated_at: new Date().toISOString()
     };
 
-    return mockUsers[userIndex];
+    if (userData.fullName) updates.full_name = userData.fullName;
+    if (userData.contact) updates.contact = userData.contact;
+    if (userData.address) updates.address = userData.address;
+    if (userData.role) updates.role = userData.role;
+    // Email update is complex in Supabase (requires confirmation), skipping for simple profile update
+
+    const { data: profile, error } = await supabase
+      .from('profiles')
+      .update(updates)
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error) throw new Error(error.message);
+
+    return {
+      _id: profile.id,
+      fullName: profile.full_name,
+      email: profile.email,
+      contact: profile.contact || '',
+      address: profile.address || '',
+      role: profile.role,
+      createdAt: profile.created_at,
+      updatedAt: profile.updated_at
+    };
   }
 
-  // Delete user
+  // Delete user (Delete from Auth)
   async deleteUser(id: string): Promise<boolean> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const userIndex = mockUsers.findIndex(u => u._id === id);
-    if (userIndex === -1) return false;
+    // Requires Service Role key usually to delete users from client-side
+    // But assuming we might have an Edge Function or just deleting profile?
+    // "delete cascade" in schema means if we delete from auth, profile goes.
+    // Client SDK shouldn't delete other users unless admin. 
+    // Supabase Admin API is needed for this.
+    // For now, we'll try API call or just throw not implemented for client-side strictly.
+    // Actually, let's assume we can only delete PROFILE for now if policies allow, 
+    // but schema says profile is cascade from auth.
+    // We cannot delete from auth.users via client SDK for OTHER users.
 
-    mockUsers.splice(userIndex, 1);
-    return true;
+    console.warn('Deleting users via client SDK requires Admin API. Deleting profile only if allowed.');
+
+    // Try deleting profile (if policy allows)
+    const { error } = await supabase
+      .from('profiles')
+      .delete()
+      .eq('id', id);
+
+    return !error;
   }
 
   // Update current user profile
   async updateProfile(userData: UpdateUserRequest): Promise<User> {
-    // For mock, just update the first user (acting as current user)
-    return this.updateUser(mockUsers[0]._id, userData);
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new Error('Not authenticated');
+
+    return this.updateUser(user.id, userData);
   }
 
   // Change password
   async changePassword(currentPassword: string, newPassword: string): Promise<boolean> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    return true; // Mock success
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    return !error;
   }
 
-  // Reset user password to default
+  // Reset user password to default (Admin function?)
   async resetPassword(userId: string): Promise<boolean> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    return true; // Mock success
+    // Admin action typically. Not strictly possible via client SDK for other users without Admin API.
+    // Could trigger password reset email.
+    const user = await this.getUserById(userId);
+    if (user) {
+      const { error } = await supabase.auth.resetPasswordForEmail(user.email);
+      return !error;
+    }
+    return false;
   }
 }
 

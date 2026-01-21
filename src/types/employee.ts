@@ -14,7 +14,8 @@ export interface Employee {
 export interface Department {
   id: string;
   name: string;
-  active?: boolean; // Optional since backend doesn't always return this field
+  active?: boolean;
+  employeeCount?: number;
 }
 
 export interface ConditionOption {

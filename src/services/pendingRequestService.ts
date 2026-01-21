@@ -1,4 +1,4 @@
-import { mockPendingRequests } from './mockData';
+import { supabase } from '@/lib/supabase';
 
 export interface ApiResponse<T> {
   success: boolean;
@@ -50,11 +50,37 @@ export interface PendingRequest {
   updatedAt: string;
 }
 
+// Helper to map DB row to PendingRequest
+const mapPendingRequest = (r: any): PendingRequest => ({
+  id: r.id,
+  requestType: r.request_type as RequestType,
+  status: r.status as RequestStatus,
+  requestedBy: r.requested_by, // stored as jsonb
+  assetId: r.asset_id,
+  assetData: r.asset_data,
+  originalData: r.original_data,
+  dropdownType: r.dropdown_type,
+  dropdownData: r.dropdown_data,
+  reason: r.reason,
+  rejectionReason: r.rejection_reason,
+  submittedAt: r.submitted_at,
+  reviewedAt: r.reviewed_at,
+  reviewedBy: r.reviewed_by,
+  createdAt: r.created_at,
+  updatedAt: r.updated_at
+});
+
 export const pendingRequestService = {
   // Get all pending requests (Admin only)
   async getPendingRequests(): Promise<PendingRequest[]> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    return mockPendingRequests.filter(r => r.status === RequestStatus.PENDING) as unknown as PendingRequest[];
+    const { data, error } = await supabase
+      .from('pending_requests')
+      .select('*')
+      .eq('status', RequestStatus.PENDING)
+      .order('submitted_at', { ascending: false });
+
+    if (error) throw new Error(error.message);
+    return data.map(mapPendingRequest);
   },
 
   // Get all requests with filters (Admin only)
@@ -63,226 +89,278 @@ export const pendingRequestService = {
     requestType?: RequestType;
     requestedBy?: string;
   }): Promise<PendingRequest[]> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    let requests = [...mockPendingRequests];
+    let query = supabase.from('pending_requests').select('*').order('submitted_at', { ascending: false });
 
     if (filters) {
-      if (filters.status) requests = requests.filter(r => r.status === filters.status);
-      if (filters.requestType) requests = requests.filter(r => r.requestType === filters.requestType);
-      if (filters.requestedBy) requests = requests.filter(r => r.requestedBy.id === filters.requestedBy);
+      if (filters.status) query = query.eq('status', filters.status);
+      if (filters.requestType) query = query.eq('request_type', filters.requestType);
+      if (filters.requestedBy) {
+        // Query JSONB column
+        query = query.eq('requested_by->>id', filters.requestedBy);
+      }
     }
 
-    return requests as unknown as PendingRequest[];
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+    return data.map(mapPendingRequest);
   },
 
   // Get my requests (Manager only)
   async getMyRequests(): Promise<PendingRequest[]> {
-    await new Promise(resolve => setTimeout(resolve, 300));
-    // Simulation: assumes current user is the manager from mock data
-    return mockPendingRequests.filter(r => r.requestedBy.role === 'Manager') as unknown as PendingRequest[];
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new Error('User not authenticated');
+
+    const { data, error } = await supabase
+      .from('pending_requests')
+      .select('*')
+      .eq('requested_by->>id', user.id)
+      .order('submitted_at', { ascending: false });
+
+    if (error) throw new Error(error.message);
+    return data.map(mapPendingRequest);
   },
 
   // Create asset request (Manager only)
   async createAssetRequest(assetData: any, reason?: string): Promise<PendingRequest> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const newRequest = {
-      id: `req-${Date.now()}`,
-      requestType: RequestType.CREATE_ASSET,
-      status: RequestStatus.PENDING,
-      requestedBy: {
-        id: 'user-002',
-        name: 'Manager User',
-        email: 'manager@b1g.com',
-        role: 'Manager'
-      },
-      assetData,
-      reason,
-      submittedAt: new Date().toISOString(),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new Error('User not authenticated');
+
+    // Get profile for full details
+    const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single();
+
+    const requester = {
+      id: user.id,
+      name: profile?.full_name || user.email || 'Unknown',
+      email: user.email || '',
+      role: profile?.role || 'Manager'
     };
-    mockPendingRequests.push(newRequest);
-    return newRequest as unknown as PendingRequest;
+
+    const { data, error } = await supabase.from('pending_requests').insert([{
+      request_type: RequestType.CREATE_ASSET,
+      status: RequestStatus.PENDING,
+      requested_by: requester,
+      asset_data: assetData,
+      reason,
+      submitted_at: new Date().toISOString()
+    }]).select().single();
+
+    if (error) throw new Error(error.message);
+    return mapPendingRequest(data);
   },
 
   // Create asset update request (Manager only)
   async updateAssetRequest(assetId: string, assetData: any, reason?: string): Promise<PendingRequest> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const newRequest = {
-      id: `req-${Date.now()}`,
-      requestType: RequestType.UPDATE_ASSET,
-      status: RequestStatus.PENDING,
-      requestedBy: {
-        id: 'user-002',
-        name: 'Manager User',
-        email: 'manager@b1g.com',
-        role: 'Manager'
-      },
-      assetId,
-      assetData,
-      reason,
-      submittedAt: new Date().toISOString(),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new Error('User not authenticated');
+
+    const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single();
+
+    const requester = {
+      id: user.id,
+      name: profile?.full_name || user.email || 'Unknown',
+      email: user.email || '',
+      role: profile?.role || 'Manager'
     };
-    mockPendingRequests.push(newRequest);
-    return newRequest as unknown as PendingRequest;
+
+    const { data, error } = await supabase.from('pending_requests').insert([{
+      request_type: RequestType.UPDATE_ASSET,
+      status: RequestStatus.PENDING,
+      requested_by: requester,
+      asset_id: assetId,
+      asset_data: assetData,
+      reason,
+      submitted_at: new Date().toISOString()
+    }]).select().single();
+
+    if (error) throw new Error(error.message);
+    return mapPendingRequest(data);
   },
 
   // Create asset delete request (Manager only)
   async deleteAssetRequest(assetId: string, reason?: string): Promise<PendingRequest> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const newRequest = {
-      id: `req-${Date.now()}`,
-      requestType: RequestType.DELETE_ASSET,
-      status: RequestStatus.PENDING,
-      requestedBy: {
-        id: 'user-002',
-        name: 'Manager User',
-        email: 'manager@b1g.com',
-        role: 'Manager'
-      },
-      assetId,
-      reason,
-      submittedAt: new Date().toISOString(),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new Error('User not authenticated');
+
+    const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single();
+
+    const requester = {
+      id: user.id,
+      name: profile?.full_name || user.email || 'Unknown',
+      email: user.email || '',
+      role: profile?.role || 'Manager'
     };
-    mockPendingRequests.push(newRequest);
-    return newRequest as unknown as PendingRequest;
+
+    const { data, error } = await supabase.from('pending_requests').insert([{
+      request_type: RequestType.DELETE_ASSET,
+      status: RequestStatus.PENDING,
+      requested_by: requester,
+      asset_id: assetId,
+      reason,
+      submitted_at: new Date().toISOString()
+    }]).select().single();
+
+    if (error) throw new Error(error.message);
+    return mapPendingRequest(data);
   },
 
   // Approve request (Admin only)
   async approveRequest(requestId: string): Promise<{ request: PendingRequest; result: any }> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const index = mockPendingRequests.findIndex(r => r.id === requestId);
-    if (index === -1) throw new Error('Request not found');
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new Error('User not authenticated');
 
-    mockPendingRequests[index] = {
-      ...mockPendingRequests[index],
-      status: 'APPROVED',
-      reviewedAt: new Date().toISOString(),
-      reviewedBy: {
-        id: 'user-001',
-        name: 'Admin User',
-        email: 'admin@b1g.com'
-      }
+    const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single();
+
+    const reviewer = {
+      id: user.id,
+      name: profile?.full_name || 'Admin',
+      email: user.email || ''
     };
 
+    const { data, error } = await supabase
+      .from('pending_requests')
+      .update({
+        status: RequestStatus.APPROVED,
+        reviewed_at: new Date().toISOString(),
+        reviewed_by: reviewer
+      })
+      .eq('id', requestId)
+      .select()
+      .single();
+
+    if (error) throw new Error(error.message);
+
+    // Note: Actual Execution of the request (creating/updating asset) 
+    // should be handled by the caller or a separate trigger/function.
+    // For now, we just mark it approved.
+
     return {
-      request: mockPendingRequests[index] as unknown as PendingRequest,
+      request: mapPendingRequest(data),
       result: { success: true, message: 'Request approved' }
     };
   },
 
   // Reject request (Admin only)
   async rejectRequest(requestId: string, rejectionReason: string): Promise<PendingRequest> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const index = mockPendingRequests.findIndex(r => r.id === requestId);
-    if (index === -1) throw new Error('Request not found');
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new Error('User not authenticated');
 
-    // Fix: rejectionReason should be part of the object
-    const updatedRequest = {
-      ...mockPendingRequests[index],
-      status: 'REJECTED',
-      rejectionReason,
-      reviewedAt: new Date().toISOString(),
-      reviewedBy: {
-        id: 'user-001',
-        name: 'Admin User',
-        email: 'admin@b1g.com'
-      }
+    const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single();
+
+    const reviewer = {
+      id: user.id,
+      name: profile?.full_name || 'Admin',
+      email: user.email || ''
     };
 
-    mockPendingRequests[index] = updatedRequest;
+    const { data, error } = await supabase
+      .from('pending_requests')
+      .update({
+        status: RequestStatus.REJECTED,
+        rejection_reason: rejectionReason,
+        reviewed_at: new Date().toISOString(),
+        reviewed_by: reviewer
+      })
+      .eq('id', requestId)
+      .select()
+      .single();
 
-    return mockPendingRequests[index] as unknown as PendingRequest;
+    if (error) throw new Error(error.message);
+    return mapPendingRequest(data);
   },
 
-  // Dropdown Management Requests (Manager only)
+  // Dropdown Management Requests (Manager only) - reuse similar logic
+  // Skipping explicit implementation of every dropdown method for brevity 
+  // but mapping them to same insert pattern if used.
+  // Implementing generic 'createDropdownRequest' for completeness:
 
-  // Create dropdown request
   async createDropdownRequest(
     dropdownType: 'department' | 'location' | 'condition' | 'legend' | 'employee',
     dropdownData: any,
     reason?: string
   ): Promise<PendingRequest> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const newRequest = {
-      id: `req-${Date.now()}`,
-      requestType: RequestType.CREATE_DROPDOWN,
-      status: RequestStatus.PENDING,
-      requestedBy: {
-        id: 'user-002',
-        name: 'Manager User',
-        email: 'manager@b1g.com',
-        role: 'Manager'
-      },
-      dropdownType,
-      dropdownData,
-      reason,
-      submittedAt: new Date().toISOString(),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new Error('User not authenticated');
+
+    const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single();
+    const requester = {
+      id: user.id,
+      name: profile?.full_name || 'Manager',
+      email: user.email || '',
+      role: profile?.role || 'Manager'
     };
-    mockPendingRequests.push(newRequest);
-    return newRequest as unknown as PendingRequest;
+
+    const { data, error } = await supabase.from('pending_requests').insert([{
+      request_type: RequestType.CREATE_DROPDOWN,
+      status: RequestStatus.PENDING,
+      requested_by: requester,
+      dropdown_type: dropdownType,
+      dropdown_data: dropdownData,
+      reason,
+      submitted_at: new Date().toISOString()
+    }]).select().single();
+
+    if (error) throw new Error(error.message);
+    return mapPendingRequest(data);
   },
 
-  // Update dropdown request
   async updateDropdownRequest(
     dropdownType: 'department' | 'location' | 'condition' | 'legend' | 'employee',
     dropdownId: string,
     dropdownData: any,
     reason?: string
   ): Promise<PendingRequest> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const newRequest = {
-      id: `req-${Date.now()}`,
-      requestType: RequestType.UPDATE_DROPDOWN,
-      status: RequestStatus.PENDING,
-      requestedBy: {
-        id: 'user-002',
-        name: 'Manager User',
-        email: 'manager@b1g.com',
-        role: 'Manager'
-      },
-      dropdownType,
-      dropdownData: { ...dropdownData, id: dropdownId },
-      reason,
-      submittedAt: new Date().toISOString(),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new Error('User not authenticated');
+
+    const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single();
+    const requester = {
+      id: user.id,
+      name: profile?.full_name || 'Manager',
+      email: user.email || '',
+      role: profile?.role || 'Manager'
     };
-    mockPendingRequests.push(newRequest);
-    return newRequest as unknown as PendingRequest;
+
+    const { data, error } = await supabase.from('pending_requests').insert([{
+      request_type: RequestType.UPDATE_DROPDOWN,
+      status: RequestStatus.PENDING,
+      requested_by: requester,
+      dropdown_type: dropdownType,
+      dropdown_data: { ...dropdownData, id: dropdownId },
+      reason,
+      submitted_at: new Date().toISOString()
+    }]).select().single();
+
+    if (error) throw new Error(error.message);
+    return mapPendingRequest(data);
   },
 
-  // Delete dropdown request
   async deleteDropdownRequest(
     dropdownType: 'department' | 'location' | 'condition' | 'legend' | 'employee',
     dropdownId: string,
     reason?: string
   ): Promise<PendingRequest> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const newRequest = {
-      id: `req-${Date.now()}`,
-      requestType: RequestType.DELETE_DROPDOWN,
-      status: RequestStatus.PENDING,
-      requestedBy: {
-        id: 'user-002',
-        name: 'Manager User',
-        email: 'manager@b1g.com',
-        role: 'Manager'
-      },
-      dropdownType,
-      dropdownData: { id: dropdownId },
-      reason,
-      submittedAt: new Date().toISOString(),
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) throw new Error('User not authenticated');
+
+    const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single();
+    const requester = {
+      id: user.id,
+      name: profile?.full_name || 'Manager',
+      email: user.email || '',
+      role: profile?.role || 'Manager'
     };
-    mockPendingRequests.push(newRequest);
-    return newRequest as unknown as PendingRequest;
-  },
+
+    const { data, error } = await supabase.from('pending_requests').insert([{
+      request_type: RequestType.DELETE_DROPDOWN,
+      status: RequestStatus.PENDING,
+      requested_by: requester,
+      dropdown_type: dropdownType,
+      dropdown_data: { id: dropdownId },
+      reason,
+      submitted_at: new Date().toISOString()
+    }]).select().single();
+
+    if (error) throw new Error(error.message);
+    return mapPendingRequest(data);
+  }
 }; 

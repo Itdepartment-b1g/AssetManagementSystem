@@ -9,29 +9,29 @@ export interface Asset {
   assetCodeBrand?: string; // Manual input for brand part of code
   deviceId: string;
   purchaseDate: string;
-  
+
   // Asset Condition and Status
   currentCondition: string;
   status: 'Active' | 'Inactive' | 'Repairing' | 'Stored';
   remarks: string;
-  
+
   // Purchase Details
   vendorName: string;
   costValue: number;
   salvageValue: number;
-  
+
   // Warranty Information
   warrantyDurationMonths?: number;
   warrantyEndDate?: string;
   warrantyStatus?: 'Active' | 'Expired' | 'Near Expiration' | 'Not Applicable';
   warrantyPicture?: string; // File path for warranty document/image
-  
+
   // Useful Life Information
   usefulLifeEndDate?: string;
-  
+
   // Employee Agreement Forms (multiple forms history)
   employeeAgreementForms: EmployeeAgreementForm[];
-  
+
   // Asset Assignment and Location
   originallyIssuedTo: string;
   currentlyIssuedTo: string;
@@ -41,7 +41,7 @@ export interface Asset {
   dateOfIssue: string;
   maintenanceHistory: MaintenanceRecord[];
   legend?: string;
-  
+
   // Disposal Information
   isDisposed?: boolean;
   disposalDate?: string;
@@ -103,4 +103,13 @@ export interface AssetDisposal {
   reason: string;
   approvedBy: string;
   disposalValue: number;
+}
+
+export interface AssetDisposalRequest {
+  disposalDate: string;
+  disposalMethod: 'Sale' | 'Donation' | 'Recycling' | 'Destruction';
+  disposalValue: number;
+  disposalReason: string;
+  disposalApprovedBy: string;
+  disposalLegend: string;
 }

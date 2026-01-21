@@ -8,12 +8,12 @@ import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Asset, AssetDisposal as AssetDisposalType } from '@/types/asset';
+import { Asset, AssetDisposal as AssetDisposalType, AssetDisposalRequest } from '@/types/asset';
 import { Employee, Department, ConditionOption, Location, Legend } from '@/types/employee';
 import { Plus, Edit, Eye, Trash2, Loader2, Download } from 'lucide-react';
 import AssetForm from './AssetForm';
 import AssetDetails from './AssetDetails';
-import { assetService, AssetDisposalRequest } from '@/services/assetService';
+import { assetService } from '@/services/assetService';
 import { employeeService } from '@/services/employeeService';
 import { departmentService } from '@/services/departmentService';
 import { conditionService } from '@/services/conditionService';
@@ -35,7 +35,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
   const [error, setError] = useState<string | null>(null);
   const [sortDirection, setSortDirection] = useState<'asc' | 'desc'>('asc');
   const [searchQuery, setSearchQuery] = useState('');
-  
+
   // Data state for dropdowns
   const [employees, setEmployees] = useState<Employee[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
@@ -47,7 +47,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
   const [showForm, setShowForm] = useState(false);
   const [selectedAsset, setSelectedAsset] = useState<Asset | null>(null);
   const [viewMode, setViewMode] = useState<'list' | 'form' | 'details'>('list');
-  
+
   // Disposal dialog state
   const [showDisposalDialog, setShowDisposalDialog] = useState(false);
   const [assetToDispose, setAssetToDispose] = useState<Asset | null>(null);
@@ -60,7 +60,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
     disposalValue: 0,
     legend: '',
   });
-  
+
   // Disposal confirmation dialog state
   const [showDisposalConfirmation, setShowDisposalConfirmation] = useState(false);
 
@@ -80,7 +80,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
       setLoading(true);
       setDataLoading(true);
       setError(null);
-      
+
       // Load all data in parallel
       const [
         fetchedAssets,
@@ -97,7 +97,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
         locationService.getAllLocations(),
         legendService.getAllLegends()
       ]);
-      
+
       setAssets(fetchedAssets);
       setEmployees(fetchedEmployees);
       setDepartments(fetchedDepartments);
@@ -117,9 +117,9 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
     try {
       setLoading(true);
       setError(null);
-            const fetchedAssets = await assetService.getAllAssets();
+      const fetchedAssets = await assetService.getAllAssets();
 
-      
+
       setAssets(fetchedAssets);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to load assets');
@@ -142,7 +142,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
       setError(null); // Clear any previous errors
       const isManager = hasRole('Manager');
       const createdAsset = await assetService.createAsset(asset, warrantyPictureFile, employeeAgreementFile);
-      
+
       if (isManager) {
         // For managers, show approval pending message and don't update the list
         loadingToast.dismiss();
@@ -170,7 +170,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
       const errorMessage = err instanceof Error ? err.message : 'Failed to create asset';
       setError(errorMessage);
       console.error('Error creating asset:', err);
-      
+
       toast({
         title: "Error",
         description: errorMessage,
@@ -191,21 +191,21 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
 
     try {
       setError(null); // Clear any previous errors
-      
+
       // Use _id if available, fallback to id
       const assetId = asset._id || asset.id;
-      
+
       if (!assetId) {
         throw new Error('Asset ID is missing - neither _id nor id found');
       }
-      
+
       setLoading(true);
       const isManager = hasRole('Manager');
-      
+
       // Remove the id and _id from the asset data to avoid sending them in the body
       const { id, _id, ...assetData } = asset;
       const updatedAsset = await assetService.updateAsset(assetId, assetData, warrantyPictureFile, employeeAgreementFile);
-      
+
       if (isManager) {
         // For managers, show approval pending message and don't update the list
         loadingToast.dismiss();
@@ -233,7 +233,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
       const errorMessage = err instanceof Error ? err.message : 'Failed to update asset';
       setError(errorMessage);
       console.error('Error updating asset:', err);
-      
+
       toast({
         title: "Error",
         description: errorMessage,
@@ -259,9 +259,9 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
       });
       return;
     }
-    
+
     setError(null); // Clear any previous errors
-    
+
     // Transform asset names back to IDs for form editing
     const assetForEditing = {
       ...asset,
@@ -275,7 +275,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
       currentCondition: conditions.find(cond => cond.name === asset.currentCondition)?.id || '',
       conditionAtAssignment: conditions.find(cond => cond.name === asset.conditionAtAssignment)?.id || ''
     };
-    
+
     console.log('Asset for editing:', assetForEditing); // Add logging to help debug
     setSelectedAsset(assetForEditing);
     setViewMode('form');
@@ -291,14 +291,14 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
       });
       return;
     }
-    
+
     // Get current user information
     const currentUserName = currentUser?.user?.fullName || 'Unknown User';
-    
+
     // Find the legend ID that matches the asset's current assetType
     const currentLegend = legends.find(legend => legend.name === asset.assetType);
     const legendId = currentLegend ? currentLegend.id : '';
-    
+
     setAssetToDispose(asset);
     setDisposalFormData({
       assetId: asset.newCode,
@@ -314,13 +314,13 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
 
   const handleDisposalSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     // Validate required fields before showing confirmation
     if (!disposalFormData.disposalDate) {
       alert('Please fill in the disposal date');
       return;
     }
-    
+
     // Show confirmation dialog
     setShowDisposalConfirmation(true);
   };
@@ -338,7 +338,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
         setLoading(true);
         setError(null); // Clear any previous errors
         const isManager = hasRole('Manager');
-        
+
         // Create disposal request object
         const disposalRequest: AssetDisposalRequest = {
           disposalDate: disposalFormData.disposalDate,
@@ -348,11 +348,11 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
           disposalApprovedBy: disposalFormData.approvedBy,
           disposalLegend: disposalFormData.legend,
         };
-        
+
         // Call the disposal API
         const assetId = assetToDispose._id || assetToDispose.id;
         const updatedAsset = await assetService.disposeAsset(assetId, disposalRequest);
-        
+
         if (isManager) {
           // For managers, show approval pending message and don't update the list
           loadingToast.dismiss();
@@ -369,11 +369,11 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
             description: `Asset "${assetToDispose.assetName}" (${assetToDispose.newCode}) has been disposed successfully.`,
             variant: "default",
           });
-          setAssets(prev => prev.map(a => 
+          setAssets(prev => prev.map(a =>
             (a._id || a.id) === assetId ? updatedAsset : a
           ));
         }
-        
+
         // Reset and close dialogs
         setShowDisposalConfirmation(false);
         setShowDisposalDialog(false);
@@ -417,6 +417,56 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
     }));
   };
 
+  // Delete (Hard Delete) confirmation dialog state
+  const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false);
+  const [assetToDelete, setAssetToDelete] = useState<Asset | null>(null);
+
+  const handleDeleteAsset = (asset: Asset) => {
+    setAssetToDelete(asset);
+    setShowDeleteConfirmation(true);
+  };
+
+  const confirmDeleteAsset = async () => {
+    if (!assetToDelete) return;
+
+    // Show loading toast
+    const loadingToast = toast({
+      title: "Deleting Asset",
+      description: "Permanently deleting asset...",
+      duration: 0,
+    });
+
+    try {
+      setLoading(true);
+      const assetId = assetToDelete._id || assetToDelete.id;
+      if (!assetId) throw new Error("Invalid Asset ID");
+
+      await assetService.deleteAsset(assetId);
+
+      loadingToast.dismiss();
+      toast({
+        title: "Success",
+        description: `Asset "${assetToDelete.assetName}" deleted permanently.`,
+        variant: "default",
+      });
+
+      // Update local state
+      setAssets(prev => prev.filter(a => (a._id || a.id) !== assetId));
+
+    } catch (err) {
+      loadingToast.dismiss();
+      toast({
+        title: "Error",
+        description: err instanceof Error ? err.message : "Failed to delete asset",
+        variant: "destructive",
+      });
+    } finally {
+      setLoading(false);
+      setShowDeleteConfirmation(false);
+      setAssetToDelete(null);
+    }
+  };
+
   const activeLegends = legends.filter(l => l.active);
 
   // Sort assets by code number
@@ -443,7 +493,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
   // Filter assets based on search query, legend, and status
   const filterAssets = (assetsToFilter: Asset[]) => {
     let filtered = assetsToFilter;
-    
+
     // Filter by legend
     if (selectedLegendId) {
       filtered = filtered.filter(asset => {
@@ -451,20 +501,20 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
         return asset.legend === selectedLegendId || asset.assetType === (legends.find(l => l.id === selectedLegendId)?.name);
       });
     }
-    
+
     // Filter by status
     if (selectedStatus) {
       filtered = filtered.filter(asset => asset.status === selectedStatus);
     }
-    
+
     // Filter by search query
     if (!searchQuery.trim()) return filtered;
     const query = searchQuery.toLowerCase().trim();
     return filtered.filter(asset => {
       // Get the formatted location for searching
       const location = locations.find(loc => loc.name === asset.location);
-      const formattedLocation = location ? 
-        (location.parentId ? `${location.parentId} - ${location.name}` : location.name) : 
+      const formattedLocation = location ?
+        (location.parentId ? `${location.parentId} - ${location.name}` : location.name) :
         asset.location;
       return asset.assetName.toLowerCase().includes(query) ||
         asset.assetType.toLowerCase().includes(query) ||
@@ -506,7 +556,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
       // Calculate how long expired
       const diffTime = now.getTime() - endDate.getTime();
       const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-      
+
       if (diffDays < 30) {
         return { status: 'Expired', isExpired: true, message: `${diffDays} day${diffDays > 1 ? 's' : ''} ago` };
       } else {
@@ -517,7 +567,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
       // Calculate remaining time
       const diffTime = endDate.getTime() - now.getTime();
       const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-      
+
       if (diffDays < 30) {
         return { status: 'Active', isExpired: false, message: `${diffDays} day${diffDays > 1 ? 's' : ''} left` };
       } else {
@@ -612,7 +662,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
           <TableRow>
             <TableHead>Asset Name</TableHead>
             <TableHead>Type</TableHead>
-            <TableHead 
+            <TableHead
               className="cursor-pointer hover:bg-gray-50 transition-colors"
               onClick={toggleSortDirection}
             >
@@ -638,7 +688,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
             const usefulLife = getUsefulLifeStatus(asset);
 
             return (
-              <TableRow 
+              <TableRow
                 key={asset.id}
                 style={rowStyle}
                 className="transition-colors hover:bg-opacity-25"
@@ -647,15 +697,14 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
                 <TableCell>{asset.assetType}</TableCell>
                 <TableCell>{asset.newCode}</TableCell>
                 <TableCell>
-                  <span className={`inline-flex px-2 py-1 text-xs rounded-full ${
-                    asset.status === 'Active'
-                      ? 'bg-green-100 text-green-800'
-                      : asset.status === 'Repairing'
+                  <span className={`inline-flex px-2 py-1 text-xs rounded-full ${asset.status === 'Active'
+                    ? 'bg-green-100 text-green-800'
+                    : asset.status === 'Repairing'
                       ? 'bg-yellow-100 text-yellow-800'
                       : asset.status === 'Stored'
-                      ? 'bg-blue-100 text-blue-800'
-                      : 'bg-red-100 text-red-800'
-                  }`}>
+                        ? 'bg-blue-100 text-blue-800'
+                        : 'bg-red-100 text-red-800'
+                    }`}>
                     {asset.status}
                   </span>
                 </TableCell>
@@ -664,11 +713,10 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
                     <span className="text-xs text-gray-500">Not set</span>
                   ) : (
                     <div className="flex flex-col">
-                      <span className={`inline-flex px-2 py-1 text-xs rounded-full font-medium ${
-                        usefulLife.isExpired 
-                          ? 'bg-red-100 text-red-800' 
-                          : 'bg-purple-100 text-purple-800'
-                      }`}>
+                      <span className={`inline-flex px-2 py-1 text-xs rounded-full font-medium ${usefulLife.isExpired
+                        ? 'bg-red-100 text-red-800'
+                        : 'bg-purple-100 text-purple-800'
+                        }`}>
                         {usefulLife.status}
                       </span>
                       <span className="text-xs text-gray-500 mt-1">{usefulLife.message}</span>
@@ -710,6 +758,18 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
                         >
                           <Trash2 className="w-4 h-4" />
                         </Button>
+                        {isAdmin && (
+                          <Button
+                            variant="destructive"
+                            size="sm"
+                            onClick={() => handleDeleteAsset(asset)}
+                            title="Delete Permanently"
+                            disabled={loading}
+                            className="ml-2 hover:bg-red-600"
+                          >
+                            <Trash2 className="w-4 h-4 text-white" />
+                          </Button>
+                        )}
                       </>
                     )}
                   </div>
@@ -742,8 +802,8 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
             </div>
             <div className="flex gap-2">
               {onExportToExcel && (
-                <Button 
-                  onClick={onExportToExcel} 
+                <Button
+                  onClick={onExportToExcel}
                   variant="outline"
                   disabled={isExporting}
                   size="sm"
@@ -759,11 +819,11 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
                 </Button>
               )}
               {hasAccess && (
-                <Button 
+                <Button
                   onClick={() => {
                     setError(null);
                     setViewMode('form');
-                  }} 
+                  }}
                   disabled={loading || dataLoading}
                   size="sm"
                   className="text-xs sm:text-sm"
@@ -787,7 +847,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
                 </div>
                 <div className="ml-3">
                   <p className="text-sm">{error}</p>
-                  <button 
+                  <button
                     onClick={() => setError(null)}
                     className="mt-2 text-sm underline hover:no-underline"
                   >
@@ -797,7 +857,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
               </div>
             </div>
           )}
-          
+
           <div className="mb-4">
             <div className="flex flex-col sm:flex-row gap-2 items-stretch sm:items-center">
               <Input
@@ -832,7 +892,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
               Record the disposal of asset: {assetToDispose?.assetName} ({assetToDispose?.newCode})
             </DialogDescription>
           </DialogHeader>
-          
+
           <form onSubmit={handleDisposalSubmit} className="space-y-4">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="space-y-2">
@@ -935,16 +995,16 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
                 </Select>
               </div>
             </div>
-            
+
             <div className="flex justify-end space-x-4 pt-4">
-              <Button 
-                type="button" 
-                variant="outline" 
+              <Button
+                type="button"
+                variant="outline"
                 onClick={() => setShowDisposalDialog(false)}
               >
                 Cancel
               </Button>
-              <Button 
+              <Button
                 type="submit"
                 className="bg-red-600 hover:bg-red-700 text-white"
               >
@@ -977,7 +1037,7 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
             </AlertDialogHeader>
             <AlertDialogFooter>
               <AlertDialogCancel onClick={handleCancelDisposal}>Cancel</AlertDialogCancel>
-              <AlertDialogAction 
+              <AlertDialogAction
                 onClick={handleConfirmDisposal}
                 className="bg-red-600 hover:bg-red-700 text-white"
               >
@@ -987,6 +1047,25 @@ const AssetIdentification = ({ onExportToExcel, isExporting = false, selectedLeg
           </AlertDialogContent>
         </AlertDialog>
       )}
+
+      {/* Delete (Hard Delete) Confirmation Dialog */}
+      <AlertDialog open={showDeleteConfirmation} onOpenChange={setShowDeleteConfirmation}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Are you absolutely sure?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This action cannot be undone. This will permanently delete the asset
+              <strong>{assetToDelete?.assetName}</strong> ({assetToDelete?.newCode}) from the database.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={confirmDeleteAsset} className="bg-red-600 hover:bg-red-700">
+              Delete Permanently
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 };

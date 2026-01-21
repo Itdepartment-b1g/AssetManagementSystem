@@ -1,15 +1,5 @@
-import { mockConditions } from './mockData';
+import { supabase } from '@/lib/supabase';
 import { ConditionOption } from '@/types/employee';
-
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-
-export interface ApiResponse<T> {
-  success: boolean;
-  message: string;
-  data?: T;
-  error?: string;
-  details?: any;
-}
 
 // API response types (MongoDB returns _id instead of id)
 export interface ConditionApiResponse {
@@ -30,17 +20,24 @@ export interface ConditionsResponse {
 class ConditionService {
   // Get all conditions
   async getAllConditions(activeOnly: boolean = false): Promise<ConditionOption[]> {
-    await new Promise(resolve => setTimeout(resolve, 300));
-    let conds = [...mockConditions];
+    let query = supabase.from('conditions').select('*').order('name');
+
     if (activeOnly) {
-      conds = conds.filter(c => c.active);
+      query = query.eq('active', true);
     }
-    return conds;
+
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+
+    return data.map(c => ({
+      id: c.id,
+      name: c.name,
+      active: c.active
+    }));
   }
 
   // Get conditions for dropdowns (excludes system conditions like "Disposed")
   async getDropdownConditions(activeOnly: boolean = false): Promise<ConditionOption[]> {
-    await new Promise(resolve => setTimeout(resolve, 300));
     const allConditions = await this.getAllConditions(activeOnly);
 
     // Filter out system conditions that shouldn't appear in dropdowns
@@ -55,40 +52,71 @@ class ConditionService {
 
   // Get condition by ID
   async getConditionById(id: string): Promise<ConditionOption> {
-    await new Promise(resolve => setTimeout(resolve, 200));
-    const cond = mockConditions.find(c => c.id === id);
-    if (!cond) throw new Error('Condition not found');
-    return cond;
+    const { data, error } = await supabase
+      .from('conditions')
+      .select('*')
+      .eq('id', id)
+      .single();
+
+    if (error) throw new Error(error.message);
+
+    return {
+      id: data.id,
+      name: data.name,
+      active: data.active
+    };
   }
 
   // Create new condition
   async createCondition(conditionData: Omit<ConditionOption, 'id'>): Promise<ConditionOption> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const newCond: ConditionOption = {
-      id: `cond-${Date.now()}`,
-      ...conditionData,
-      active: true
+    const { data, error } = await supabase
+      .from('conditions')
+      .insert([{
+        name: conditionData.name,
+        active: conditionData.active ?? true
+      }])
+      .select()
+      .single();
+
+    if (error) throw new Error(error.message);
+
+    return {
+      id: data.id,
+      name: data.name,
+      active: data.active
     };
-    mockConditions.push(newCond);
-    return newCond;
   }
 
   // Update condition
   async updateCondition(id: string, conditionData: Partial<Omit<ConditionOption, 'id'>>): Promise<ConditionOption> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const index = mockConditions.findIndex(c => c.id === id);
-    if (index === -1) throw new Error('Condition not found');
+    const updates: any = { updated_at: new Date().toISOString() };
+    if (conditionData.name) updates.name = conditionData.name;
+    if (conditionData.active !== undefined) updates.active = conditionData.active;
 
-    mockConditions[index] = { ...mockConditions[index], ...conditionData };
-    return mockConditions[index];
+    const { data, error } = await supabase
+      .from('conditions')
+      .update(updates)
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error) throw new Error(error.message);
+
+    return {
+      id: data.id,
+      name: data.name,
+      active: data.active
+    };
   }
 
   // Delete condition
   async deleteCondition(id: string): Promise<void> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const index = mockConditions.findIndex(c => c.id === id);
-    if (index === -1) throw new Error('Condition not found');
-    mockConditions.splice(index, 1);
+    const { error } = await supabase
+      .from('conditions')
+      .delete()
+      .eq('id', id);
+
+    if (error) throw new Error(error.message);
   }
 }
 

@@ -1,15 +1,5 @@
-import { mockLegends } from './mockData';
+import { supabase } from '@/lib/supabase';
 import { Legend } from '@/types/employee';
-
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-
-export interface ApiResponse<T> {
-  success: boolean;
-  message: string;
-  data?: T;
-  error?: string;
-  details?: any;
-}
 
 // API response types (MongoDB returns _id instead of id)
 export interface LegendApiResponse {
@@ -31,55 +21,100 @@ export interface LegendsResponse {
 class LegendService {
   // Get all legends
   async getAllLegends(activeOnly: boolean = false): Promise<Legend[]> {
-    await new Promise(resolve => setTimeout(resolve, 300));
-    let legs = [...mockLegends];
+    let query = supabase.from('legends').select('*').order('name');
+
     if (activeOnly) {
-      legs = legs.filter(l => l.active);
+      query = query.eq('active', true);
     }
-    return legs;
+
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+
+    return data.map(l => ({
+      id: l.id,
+      name: l.name,
+      color: l.color,
+      active: l.active
+    }));
   }
 
   // Get legend by ID
   async getLegendById(id: string): Promise<Legend> {
-    await new Promise(resolve => setTimeout(resolve, 200));
-    const legend = mockLegends.find(l => l.id === id);
-    if (!legend) throw new Error('Legend not found');
-    return legend;
+    const { data, error } = await supabase
+      .from('legends')
+      .select('*')
+      .eq('id', id)
+      .single();
+
+    if (error) throw new Error(error.message);
+
+    return {
+      id: data.id,
+      name: data.name,
+      color: data.color,
+      active: data.active
+    };
   }
 
   // Create new legend
   async createLegend(legendData: Omit<Legend, 'id'>): Promise<Legend> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const newLegend: Legend = {
-      id: `leg-${Date.now()}`,
-      ...legendData,
-      active: true
+    const { data, error } = await supabase
+      .from('legends')
+      .insert([{
+        name: legendData.name,
+        color: legendData.color,
+        active: legendData.active ?? true
+      }])
+      .select()
+      .single();
+
+    if (error) throw new Error(error.message);
+
+    return {
+      id: data.id,
+      name: data.name,
+      color: data.color,
+      active: data.active
     };
-    mockLegends.push(newLegend);
-    return newLegend;
   }
 
   // Update legend
   async updateLegend(id: string, legendData: Partial<Omit<Legend, 'id'>>): Promise<Legend> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const index = mockLegends.findIndex(l => l.id === id);
-    if (index === -1) throw new Error('Legend not found');
-
     // Validate color if provided
     if (legendData.color && !/^#([A-Fa-f0-9]{6}|[A-Fa-f0-9]{3})$/.test(legendData.color)) {
       throw new Error('Please enter a valid hex color (e.g., #ffffff or #fff)');
     }
 
-    mockLegends[index] = { ...mockLegends[index], ...legendData };
-    return mockLegends[index];
+    const updates: any = { updated_at: new Date().toISOString() };
+    if (legendData.name) updates.name = legendData.name;
+    if (legendData.color) updates.color = legendData.color;
+    if (legendData.active !== undefined) updates.active = legendData.active;
+
+    const { data, error } = await supabase
+      .from('legends')
+      .update(updates)
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error) throw new Error(error.message);
+
+    return {
+      id: data.id,
+      name: data.name,
+      color: data.color,
+      active: data.active
+    };
   }
 
   // Delete legend
   async deleteLegend(id: string): Promise<void> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const index = mockLegends.findIndex(l => l.id === id);
-    if (index === -1) throw new Error('Legend not found');
-    mockLegends.splice(index, 1);
+    const { error } = await supabase
+      .from('legends')
+      .delete()
+      .eq('id', id);
+
+    if (error) throw new Error(error.message);
   }
 }
 

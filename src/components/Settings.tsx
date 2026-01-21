@@ -134,10 +134,10 @@ const Settings = ({ onBack }: SettingsProps) => {
     }
 
     // Validate contact format if provided
-    if (newMember.contact && !/^[\+]?[1-9][\d\s\-\(\)]{7,20}$/.test(newMember.contact)) {
+    if (newMember.contact && !/^\+63\d{10}$/.test(newMember.contact)) {
       toast({
         title: "Validation Error",
-        description: "Contact number format is invalid. Must be 7-20 characters and start with a digit 1-9",
+        description: "Contact number must be in format +63 followed by 10 digits (e.g., +639123456789)",
         variant: "destructive",
       });
       return;
@@ -162,7 +162,7 @@ const Settings = ({ onBack }: SettingsProps) => {
         role: newMember.role,
         password: newMember.password
       };
-      
+
       await userService.createUser(createData);
       setNewMember({ fullName: '', email: '', contact: '', address: '', role: 'User', password: 'Password123!' });
       setIsAddMemberOpen(false);
@@ -191,7 +191,7 @@ const Settings = ({ onBack }: SettingsProps) => {
       });
       return;
     }
-    
+
     setEditingMember({ ...member });
     setIsEditMemberOpen(true);
   };
@@ -227,10 +227,10 @@ const Settings = ({ onBack }: SettingsProps) => {
     }
 
     // Validate contact format if provided
-    if (editingMember.contact && !/^[\+]?[1-9][\d\s\-\(\)]{7,20}$/.test(editingMember.contact)) {
+    if (editingMember.contact && !/^\+63\d{10}$/.test(editingMember.contact)) {
       toast({
         title: "Validation Error",
-        description: "Contact number format is invalid. Must be 7-20 characters and start with a digit 1-9",
+        description: "Contact number must be in format +63 followed by 10 digits (e.g., +639123456789)",
         variant: "destructive",
       });
       return;
@@ -312,13 +312,13 @@ const Settings = ({ onBack }: SettingsProps) => {
 
     try {
       await userService.resetPassword(userId);
-      
+
       toast({
         title: "Password Reset Successful",
         description: `Password for ${userName} has been reset to "Password@123"`,
         duration: 5000,
       });
-      
+
     } catch (error) {
       console.error('Error resetting password:', error);
       toast({
@@ -366,10 +366,10 @@ const Settings = ({ onBack }: SettingsProps) => {
     }
 
     // Validate contact format if provided (and not empty after trimming)
-    if (editedProfile.contact && editedProfile.contact.trim() && !/^[\+]?[1-9][\d\s\-\(\)]{7,20}$/.test(editedProfile.contact.trim())) {
+    if (editedProfile.contact && editedProfile.contact.trim() && !/^\+63\d{10}$/.test(editedProfile.contact.trim())) {
       toast({
         title: "Validation Error",
-        description: "Contact number format is invalid. Must be 7-20 characters and start with a digit 1-9",
+        description: "Contact number must be in format +63 followed by 10 digits (e.g., +639123456789)",
         variant: "destructive",
       });
       return;
@@ -387,7 +387,7 @@ const Settings = ({ onBack }: SettingsProps) => {
 
     try {
       setProfileUpdateLoading(true);
-      
+
       const updatedUser = await userService.updateProfile({
         fullName: editedProfile.fullName.trim(),
         email: editedProfile.email.trim(),
@@ -399,7 +399,7 @@ const Settings = ({ onBack }: SettingsProps) => {
       setCurrentUser(updatedUser);
       setIsEditingProfile(false);
       setEditedProfile(null);
-      
+
       toast({
         title: "Success",
         description: "Profile updated successfully",
@@ -484,13 +484,13 @@ const Settings = ({ onBack }: SettingsProps) => {
 
     try {
       setPasswordChangeLoading(true);
-      
+
       await userService.changePassword(passwordData.currentPassword, passwordData.newPassword);
-      
+
       // Success - clear form and exit change mode
       setIsChangingPassword(false);
       setPasswordData({ currentPassword: '', newPassword: '', confirmPassword: '' });
-      
+
       toast({
         title: "Success",
         description: "Password changed successfully. Please use your new password for future logins.",
@@ -513,14 +513,10 @@ const Settings = ({ onBack }: SettingsProps) => {
   return (
     <div className="container mx-auto px-4 py-6 max-w-6xl">
       {/* Header */}
-      <div className="flex items-center gap-4 mb-6">
-        <Button onClick={onBack} variant="ghost" size="sm">
-          <ArrowLeft className="w-4 h-4 mr-2" />
-          Back to Dashboard
-        </Button>
+      <div className="flex items-center gap-4 mb-8">
         <div>
-          <h1 className="text-2xl font-bold">Settings</h1>
-          <p className="text-gray-600">Manage your account and team settings</p>
+          <h1 className="text-3xl font-bold text-zinc-900 tracking-tight">Settings</h1>
+          <p className="text-zinc-500 mt-1">Manage your account and team preferences</p>
         </div>
       </div>
 
@@ -551,7 +547,7 @@ const Settings = ({ onBack }: SettingsProps) => {
                 )}
               </CardTitle>
               <CardDescription>
-                {isEditingProfile 
+                {isEditingProfile
                   ? "Make changes to your profile information below. Fields marked with * are required."
                   : "Update your personal information and account settings."
                 }
@@ -567,7 +563,7 @@ const Settings = ({ onBack }: SettingsProps) => {
                 <>{isEditingProfile && (
                   <div className="bg-blue-100 border border-blue-300 rounded-lg p-3">
                     <p className="text-sm text-blue-800">
-                      <strong>Edit Mode:</strong> You are currently editing your profile. 
+                      <strong>Edit Mode:</strong> You are currently editing your profile.
                       Make your changes and click "Save Changes" to update your information.
                     </p>
                   </div>
@@ -580,17 +576,17 @@ const Settings = ({ onBack }: SettingsProps) => {
                         {currentUser.fullName.split(' ').map(n => n[0]).join('')}
                       </AvatarFallback>
                     </Avatar>
-                                      <div>
-                    <h3 className="font-semibold">{isEditingProfile ? (editedProfile?.fullName || '') : currentUser.fullName}</h3>
-                    <p className="text-sm text-gray-600">{currentUser.role}</p>
-                    <Badge variant={getRoleBadgeVariant(currentUser.role)} className="mt-1">
-                      <Shield className="w-3 h-3 mr-1" />
-                      {currentUser.role}
-                    </Badge>
-                    {isEditingProfile && (
-                      <p className="text-xs text-gray-500 mt-1">Role cannot be changed here</p>
-                    )}
-                  </div>
+                    <div>
+                      <h3 className="font-semibold">{isEditingProfile ? (editedProfile?.fullName || '') : currentUser.fullName}</h3>
+                      <p className="text-sm text-gray-600">{currentUser.role}</p>
+                      <Badge variant={getRoleBadgeVariant(currentUser.role)} className="mt-1">
+                        <Shield className="w-3 h-3 mr-1" />
+                        {currentUser.role}
+                      </Badge>
+                      {isEditingProfile && (
+                        <p className="text-xs text-gray-500 mt-1">Role cannot be changed here</p>
+                      )}
+                    </div>
                   </div>
 
                   <Separator />
@@ -602,11 +598,11 @@ const Settings = ({ onBack }: SettingsProps) => {
                         <User className="w-4 h-4" />
                         Full Name {isEditingProfile && <span className="text-red-500">*</span>}
                       </Label>
-                      <Input 
-                        id="name" 
-                        value={isEditingProfile ? (editedProfile?.fullName || '') : currentUser.fullName} 
+                      <Input
+                        id="name"
+                        value={isEditingProfile ? (editedProfile?.fullName || '') : currentUser.fullName}
                         readOnly={!isEditingProfile}
-                        onChange={(e) => editedProfile && setEditedProfile({...editedProfile, fullName: e.target.value})}
+                        onChange={(e) => editedProfile && setEditedProfile({ ...editedProfile, fullName: e.target.value })}
                         placeholder={isEditingProfile ? "e.g. John Doe (letters, spaces, hyphens, apostrophes only)" : ""}
                         className={isEditingProfile ? "border-blue-300 focus:border-blue-500" : ""}
                       />
@@ -617,12 +613,12 @@ const Settings = ({ onBack }: SettingsProps) => {
                         <Mail className="w-4 h-4" />
                         Email Address {isEditingProfile && <span className="text-red-500">*</span>}
                       </Label>
-                      <Input 
-                        id="email" 
+                      <Input
+                        id="email"
                         type="email"
-                        value={isEditingProfile ? (editedProfile?.email || '') : currentUser.email} 
+                        value={isEditingProfile ? (editedProfile?.email || '') : currentUser.email}
                         readOnly={!isEditingProfile}
-                        onChange={(e) => editedProfile && setEditedProfile({...editedProfile, email: e.target.value})}
+                        onChange={(e) => editedProfile && setEditedProfile({ ...editedProfile, email: e.target.value })}
                         placeholder={isEditingProfile ? "e.g. john.doe@company.com" : ""}
                         className={isEditingProfile ? "border-blue-300 focus:border-blue-500" : ""}
                       />
@@ -633,17 +629,35 @@ const Settings = ({ onBack }: SettingsProps) => {
                         <Phone className="w-4 h-4" />
                         Phone Number
                       </Label>
-                      <Input 
-                        id="phone" 
+                      <Input
+                        id="phone"
                         type="tel"
-                        value={isEditingProfile ? (editedProfile?.contact || '') : currentUser.contact} 
+                        value={isEditingProfile ? (editedProfile?.contact || '') : currentUser.contact}
                         readOnly={!isEditingProfile}
-                        onChange={(e) => editedProfile && setEditedProfile({...editedProfile, contact: e.target.value})}
-                        placeholder={isEditingProfile ? "e.g. +1234567890 (7-20 chars, start with 1-9)" : ""}
+                        onChange={(e) => {
+                          if (!editedProfile) return;
+                          let value = e.target.value;
+
+                          // Ensure prefix
+                          if (!value.startsWith('+63')) {
+                            value = '+63' + value.replace(/^\+?63?/, '');
+                          }
+
+                          // Clean and limit length
+                          const prefix = '+63';
+                          const rest = value.substring(3).replace(/\D/g, ''); // Remove non-digits
+
+                          // Limit to 10 digits
+                          const truncatedRest = rest.slice(0, 10);
+
+                          setEditedProfile({ ...editedProfile, contact: prefix + truncatedRest });
+                        }}
+                        placeholder={isEditingProfile ? "e.g. +639123456789" : ""}
+                        maxLength={13} // +63 + 10 digits
                         className={isEditingProfile ? "border-blue-300 focus:border-blue-500" : ""}
                       />
                       {isEditingProfile && (
-                        <p className="text-xs text-gray-500">Must be 7-20 characters and start with a digit 1-9.</p>
+                        <p className="text-xs text-gray-500">Must be exactly 10 digits after +63.</p>
                       )}
                     </div>
 
@@ -652,11 +666,11 @@ const Settings = ({ onBack }: SettingsProps) => {
                         <MapPin className="w-4 h-4" />
                         Address
                       </Label>
-                      <Input 
-                        id="address" 
-                        value={isEditingProfile ? (editedProfile?.address || '') : currentUser.address} 
+                      <Input
+                        id="address"
+                        value={isEditingProfile ? (editedProfile?.address || '') : currentUser.address}
                         readOnly={!isEditingProfile}
-                        onChange={(e) => editedProfile && setEditedProfile({...editedProfile, address: e.target.value})}
+                        onChange={(e) => editedProfile && setEditedProfile({ ...editedProfile, address: e.target.value })}
                         placeholder={isEditingProfile ? "e.g. 123 Main Street, City, State 12345 (min 10 chars)" : ""}
                         className={isEditingProfile ? "border-blue-300 focus:border-blue-500" : ""}
                       />
@@ -676,7 +690,7 @@ const Settings = ({ onBack }: SettingsProps) => {
                             <strong>Password Change:</strong> Enter your current password and choose a new secure password.
                           </p>
                         </div>
-                        
+
                         <div className="grid grid-cols-1 gap-4">
                           <div className="space-y-2">
                             <Label htmlFor="current-password">Current Password *</Label>
@@ -685,7 +699,7 @@ const Settings = ({ onBack }: SettingsProps) => {
                                 id="current-password"
                                 type={showPasswords.current ? "text" : "password"}
                                 value={passwordData.currentPassword}
-                                onChange={(e) => setPasswordData({...passwordData, currentPassword: e.target.value})}
+                                onChange={(e) => setPasswordData({ ...passwordData, currentPassword: e.target.value })}
                                 placeholder="Enter your current password"
                                 className="border-orange-300 focus:border-orange-500 pr-10"
                               />
@@ -704,7 +718,7 @@ const Settings = ({ onBack }: SettingsProps) => {
                               </Button>
                             </div>
                           </div>
-                          
+
                           <div className="space-y-2">
                             <Label htmlFor="new-password">New Password *</Label>
                             <div className="relative">
@@ -712,7 +726,7 @@ const Settings = ({ onBack }: SettingsProps) => {
                                 id="new-password"
                                 type={showPasswords.new ? "text" : "password"}
                                 value={passwordData.newPassword}
-                                onChange={(e) => setPasswordData({...passwordData, newPassword: e.target.value})}
+                                onChange={(e) => setPasswordData({ ...passwordData, newPassword: e.target.value })}
                                 placeholder="Enter your new password"
                                 className="border-orange-300 focus:border-orange-500 pr-10"
                               />
@@ -734,7 +748,7 @@ const Settings = ({ onBack }: SettingsProps) => {
                               Must be 8-128 characters with at least one uppercase, one lowercase, one number, and one special character (@$!%*?&)
                             </p>
                           </div>
-                          
+
                           <div className="space-y-2">
                             <Label htmlFor="confirm-password">Confirm New Password *</Label>
                             <div className="relative">
@@ -742,7 +756,7 @@ const Settings = ({ onBack }: SettingsProps) => {
                                 id="confirm-password"
                                 type={showPasswords.confirm ? "text" : "password"}
                                 value={passwordData.confirmPassword}
-                                onChange={(e) => setPasswordData({...passwordData, confirmPassword: e.target.value})}
+                                onChange={(e) => setPasswordData({ ...passwordData, confirmPassword: e.target.value })}
                                 placeholder="Confirm your new password"
                                 className="border-orange-300 focus:border-orange-500 pr-10"
                               />
@@ -770,8 +784,8 @@ const Settings = ({ onBack }: SettingsProps) => {
                   <div className="flex gap-2 pt-4">
                     {isEditingProfile ? (
                       <>
-                        <Button 
-                          onClick={handleSaveProfile} 
+                        <Button
+                          onClick={handleSaveProfile}
                           disabled={profileUpdateLoading}
                           className="bg-green-600 hover:bg-green-700"
                         >
@@ -784,8 +798,8 @@ const Settings = ({ onBack }: SettingsProps) => {
                             'Save Changes'
                           )}
                         </Button>
-                        <Button 
-                          variant="outline" 
+                        <Button
+                          variant="outline"
                           onClick={handleCancelEditProfile}
                           disabled={profileUpdateLoading}
                         >
@@ -794,8 +808,8 @@ const Settings = ({ onBack }: SettingsProps) => {
                       </>
                     ) : isChangingPassword ? (
                       <>
-                        <Button 
-                          onClick={handleSavePassword} 
+                        <Button
+                          onClick={handleSavePassword}
                           disabled={passwordChangeLoading}
                           className="bg-green-600 hover:bg-green-700"
                         >
@@ -808,8 +822,8 @@ const Settings = ({ onBack }: SettingsProps) => {
                             'Update Password'
                           )}
                         </Button>
-                        <Button 
-                          variant="outline" 
+                        <Button
+                          variant="outline"
                           onClick={handleCancelPasswordChange}
                           disabled={passwordChangeLoading}
                         >
@@ -848,8 +862,8 @@ const Settings = ({ onBack }: SettingsProps) => {
                     Team Members
                   </CardTitle>
                   <CardDescription>
-                    {isAdmin 
-                      ? "View and manage your team members and their roles." 
+                    {isAdmin
+                      ? "View and manage your team members and their roles."
                       : "View team members. Only administrators can manage team members."}
                   </CardDescription>
                 </div>
@@ -869,62 +883,79 @@ const Settings = ({ onBack }: SettingsProps) => {
                         </DialogDescription>
                       </DialogHeader>
                       <div className="space-y-4">
-                                                 <div className="space-y-2">
-                           <Label htmlFor="new-name">Full Name *</Label>
-                           <Input
-                             id="new-name"
-                             value={newMember.fullName}
-                             onChange={(e) => setNewMember({...newMember, fullName: e.target.value})}
-                             placeholder="e.g. John Doe (letters, spaces, hyphens, apostrophes only)"
-                           />
-                         </div>
-                         <div className="space-y-2">
-                           <Label htmlFor="new-email">Email Address *</Label>
-                           <Input
-                             id="new-email"
-                             type="email"
-                             value={newMember.email}
-                             onChange={(e) => setNewMember({...newMember, email: e.target.value})}
-                             placeholder="e.g. john.doe@company.com"
-                           />
-                         </div>
-                         <div className="space-y-2">
-                           <Label htmlFor="new-phone">Phone Number</Label>
-                           <Input
-                             id="new-phone"
-                             type="tel"
-                             value={newMember.contact}
-                             onChange={(e) => setNewMember({...newMember, contact: e.target.value})}
-                             placeholder="e.g. +1234567890 (7-20 chars, start with 1-9)"
-                           />
-                           <p className="text-xs text-gray-500">Optional. If empty, a default number will be assigned.</p>
-                         </div>
-                         <div className="space-y-2">
-                           <Label htmlFor="new-address">Address</Label>
-                           <Input
-                             id="new-address"
-                             value={newMember.address}
-                             onChange={(e) => setNewMember({...newMember, address: e.target.value})}
-                             placeholder="e.g. 123 Main Street, City, State 12345 (min 10 chars)"
-                           />
-                           <p className="text-xs text-gray-500">Optional. If empty, a default address will be assigned.</p>
-                         </div>
-                         <div className="text-sm text-gray-600 bg-gray-50 p-3 rounded-lg">
-                           <strong>Note:</strong> New team members will be assigned the default password: <code className="bg-gray-200 px-1 rounded">Password123!</code>
-                           <br />They should change this password after their first login.
-                         </div>
-                         <div className="space-y-2">
-                           <Label htmlFor="new-role">Role</Label>
-                                                     <select
-                             id="new-role"
-                             value={newMember.role}
-                             onChange={(e) => setNewMember({...newMember, role: e.target.value as 'Admin' | 'Manager' | 'User'})}
-                             className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-                           >
-                             <option value="User">User</option>
-                             <option value="Manager">Manager</option>
-                             <option value="Admin">Admin</option>
-                           </select>
+                        <div className="space-y-2">
+                          <Label htmlFor="new-name">Full Name *</Label>
+                          <Input
+                            id="new-name"
+                            value={newMember.fullName}
+                            onChange={(e) => setNewMember({ ...newMember, fullName: e.target.value })}
+                            placeholder="e.g. John Doe (letters, spaces, hyphens, apostrophes only)"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="new-email">Email Address *</Label>
+                          <Input
+                            id="new-email"
+                            type="email"
+                            value={newMember.email}
+                            onChange={(e) => setNewMember({ ...newMember, email: e.target.value })}
+                            placeholder="e.g. john.doe@company.com"
+                          />
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="new-phone">Phone Number</Label>
+                          <Input
+                            id="new-phone"
+                            type="tel"
+                            value={newMember.contact}
+                            onChange={(e) => {
+                              let value = e.target.value;
+
+                              // Ensure prefix
+                              if (!value.startsWith('+63')) {
+                                value = '+63' + value.replace(/^\+?63?/, '');
+                              }
+
+                              // Clean and limit length
+                              const prefix = '+63';
+                              const rest = value.substring(3).replace(/\D/g, ''); // Remove non-digits
+
+                              // Limit to 10 digits
+                              const truncatedRest = rest.slice(0, 10);
+
+                              setNewMember({ ...newMember, contact: prefix + truncatedRest });
+                            }}
+                            placeholder="e.g. +639123456789"
+                            maxLength={13}
+                          />
+                          <p className="text-xs text-gray-500">Optional. 10 digits after +63.</p>
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="new-address">Address</Label>
+                          <Input
+                            id="new-address"
+                            value={newMember.address}
+                            onChange={(e) => setNewMember({ ...newMember, address: e.target.value })}
+                            placeholder="e.g. 123 Main Street, City, State 12345 (min 10 chars)"
+                          />
+                          <p className="text-xs text-gray-500">Optional. If empty, a default address will be assigned.</p>
+                        </div>
+                        <div className="text-sm text-gray-600 bg-gray-50 p-3 rounded-lg">
+                          <strong>Note:</strong> New team members will be assigned the default password: <code className="bg-gray-200 px-1 rounded">Password123!</code>
+                          <br />They should change this password after their first login.
+                        </div>
+                        <div className="space-y-2">
+                          <Label htmlFor="new-role">Role</Label>
+                          <select
+                            id="new-role"
+                            value={newMember.role}
+                            onChange={(e) => setNewMember({ ...newMember, role: e.target.value as 'Admin' | 'Manager' | 'User' })}
+                            className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
+                          >
+                            <option value="User">User</option>
+                            <option value="Manager">Manager</option>
+                            <option value="Admin">Admin</option>
+                          </select>
                         </div>
                       </div>
                       <DialogFooter>
@@ -940,11 +971,11 @@ const Settings = ({ onBack }: SettingsProps) => {
                 )}
               </div>
             </CardHeader>
-                        <CardContent>
+            <CardContent>
               {!isAdmin && (
                 <div className="mb-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
                   <p className="text-sm text-blue-800">
-                    <strong>Limited Access:</strong> You can view team members but cannot add, edit, or delete members. 
+                    <strong>Limited Access:</strong> You can view team members but cannot add, edit, or delete members.
                     Only administrators have team management permissions.
                   </p>
                 </div>
@@ -957,96 +988,96 @@ const Settings = ({ onBack }: SettingsProps) => {
               ) : (
                 <div className="space-y-4">
                   {teamMembers.map((member) => (
-                  <div key={member._id} className="flex items-center justify-between p-4 border rounded-lg hover:bg-gray-50 transition-colors">
-                    <div className="flex items-center gap-3">
-                      <Avatar>
-                        <AvatarImage src="" />
-                        <AvatarFallback>
-                          {member.fullName.split(' ').map(n => n[0]).join('')}
-                        </AvatarFallback>
-                      </Avatar>
-                      <div>
-                        <h4 className="font-semibold">{member.fullName}</h4>
-                        <p className="text-sm text-gray-600">{member.email}</p>
-                        <p className="text-sm text-gray-500">{member.contact}</p>
+                    <div key={member._id} className="flex items-center justify-between p-4 border rounded-lg hover:bg-gray-50 transition-colors">
+                      <div className="flex items-center gap-3">
+                        <Avatar>
+                          <AvatarImage src="" />
+                          <AvatarFallback>
+                            {member.fullName.split(' ').map(n => n[0]).join('')}
+                          </AvatarFallback>
+                        </Avatar>
+                        <div>
+                          <h4 className="font-semibold">{member.fullName}</h4>
+                          <p className="text-sm text-gray-600">{member.email}</p>
+                          <p className="text-sm text-gray-500">{member.contact}</p>
+                        </div>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <Badge variant={getRoleBadgeVariant(member.role)}>
+                          {member.role}
+                        </Badge>
+                        {isAdmin && (
+                          <div className="flex gap-1 ml-2">
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() => handleEditMember(member)}
+                              title="Edit Member"
+                            >
+                              <Edit className="w-4 h-4" />
+                            </Button>
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button variant="ghost" size="sm" title="Reset Password">
+                                  <Key className="w-4 h-4" />
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Reset Password</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    Are you sure you want to reset the password for <strong>{member.fullName}</strong>?
+                                    <br /><br />
+                                    <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3">
+                                      <p className="text-sm text-yellow-800">
+                                        <strong>New Password:</strong> <code className="bg-yellow-100 px-2 py-1 rounded">Password@123</code>
+                                      </p>
+                                      <p className="text-xs text-yellow-700 mt-1">
+                                        The user should change this password after their next login.
+                                      </p>
+                                    </div>
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                  <AlertDialogAction
+                                    onClick={() => handlePasswordReset(member._id, member.fullName)}
+                                    className="bg-orange-600 hover:bg-orange-700"
+                                  >
+                                    Reset Password
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                            <AlertDialog>
+                              <AlertDialogTrigger asChild>
+                                <Button variant="ghost" size="sm" title="Delete Member">
+                                  <Trash2 className="w-4 h-4" />
+                                </Button>
+                              </AlertDialogTrigger>
+                              <AlertDialogContent>
+                                <AlertDialogHeader>
+                                  <AlertDialogTitle>Delete Team Member</AlertDialogTitle>
+                                  <AlertDialogDescription>
+                                    Are you sure you want to remove {member.fullName} from the team? This action cannot be undone.
+                                  </AlertDialogDescription>
+                                </AlertDialogHeader>
+                                <AlertDialogFooter>
+                                  <AlertDialogCancel>Cancel</AlertDialogCancel>
+                                  <AlertDialogAction
+                                    onClick={() => handleDeleteMember(member._id)}
+                                    className="bg-red-600 hover:bg-red-700"
+                                  >
+                                    Delete
+                                  </AlertDialogAction>
+                                </AlertDialogFooter>
+                              </AlertDialogContent>
+                            </AlertDialog>
+                          </div>
+                        )}
                       </div>
                     </div>
-                    <div className="flex items-center gap-2">
-                      <Badge variant={getRoleBadgeVariant(member.role)}>
-                        {member.role}
-                      </Badge>
-                      {isAdmin && (
-                        <div className="flex gap-1 ml-2">
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() => handleEditMember(member)}
-                            title="Edit Member"
-                          >
-                            <Edit className="w-4 h-4" />
-                          </Button>
-                          <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                              <Button variant="ghost" size="sm" title="Reset Password">
-                                <Key className="w-4 h-4" />
-                              </Button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent>
-                              <AlertDialogHeader>
-                                <AlertDialogTitle>Reset Password</AlertDialogTitle>
-                                <AlertDialogDescription>
-                                  Are you sure you want to reset the password for <strong>{member.fullName}</strong>?
-                                  <br /><br />
-                                  <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-3">
-                                    <p className="text-sm text-yellow-800">
-                                      <strong>New Password:</strong> <code className="bg-yellow-100 px-2 py-1 rounded">Password@123</code>
-                                    </p>
-                                    <p className="text-xs text-yellow-700 mt-1">
-                                      The user should change this password after their next login.
-                                    </p>
-                                  </div>
-                                </AlertDialogDescription>
-                              </AlertDialogHeader>
-                              <AlertDialogFooter>
-                                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                <AlertDialogAction
-                                  onClick={() => handlePasswordReset(member._id, member.fullName)}
-                                  className="bg-orange-600 hover:bg-orange-700"
-                                >
-                                  Reset Password
-                                </AlertDialogAction>
-                              </AlertDialogFooter>
-                            </AlertDialogContent>
-                          </AlertDialog>
-                          <AlertDialog>
-                            <AlertDialogTrigger asChild>
-                              <Button variant="ghost" size="sm" title="Delete Member">
-                                <Trash2 className="w-4 h-4" />
-                              </Button>
-                            </AlertDialogTrigger>
-                            <AlertDialogContent>
-                              <AlertDialogHeader>
-                                <AlertDialogTitle>Delete Team Member</AlertDialogTitle>
-                                <AlertDialogDescription>
-                                  Are you sure you want to remove {member.fullName} from the team? This action cannot be undone.
-                                </AlertDialogDescription>
-                              </AlertDialogHeader>
-                              <AlertDialogFooter>
-                                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                                <AlertDialogAction
-                                  onClick={() => handleDeleteMember(member._id)}
-                                  className="bg-red-600 hover:bg-red-700"
-                                >
-                                  Delete
-                                </AlertDialogAction>
-                              </AlertDialogFooter>
-                            </AlertDialogContent>
-                          </AlertDialog>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                ))}
+                  ))}
                 </div>
               )}
             </CardContent>
@@ -1063,14 +1094,14 @@ const Settings = ({ onBack }: SettingsProps) => {
               Update team member information.
             </DialogDescription>
           </DialogHeader>
-                    {editingMember && (
+          {editingMember && (
             <div className="space-y-4">
               <div className="space-y-2">
                 <Label htmlFor="edit-name">Full Name *</Label>
                 <Input
                   id="edit-name"
                   value={editingMember.fullName}
-                  onChange={(e) => setEditingMember({...editingMember, fullName: e.target.value})}
+                  onChange={(e) => setEditingMember({ ...editingMember, fullName: e.target.value })}
                   placeholder="e.g. John Doe (letters, spaces, hyphens, apostrophes only)"
                 />
               </div>
@@ -1080,7 +1111,7 @@ const Settings = ({ onBack }: SettingsProps) => {
                   id="edit-email"
                   type="email"
                   value={editingMember.email}
-                  onChange={(e) => setEditingMember({...editingMember, email: e.target.value})}
+                  onChange={(e) => setEditingMember({ ...editingMember, email: e.target.value })}
                   placeholder="e.g. john.doe@company.com"
                 />
               </div>
@@ -1090,17 +1121,34 @@ const Settings = ({ onBack }: SettingsProps) => {
                   id="edit-phone"
                   type="tel"
                   value={editingMember.contact}
-                  onChange={(e) => setEditingMember({...editingMember, contact: e.target.value})}
-                  placeholder="e.g. +1234567890 (7-20 chars, start with 1-9)"
+                  onChange={(e) => {
+                    let value = e.target.value;
+
+                    // Ensure prefix
+                    if (!value.startsWith('+63')) {
+                      value = '+63' + value.replace(/^\+?63?/, '');
+                    }
+
+                    // Clean and limit length
+                    const prefix = '+63';
+                    const rest = value.substring(3).replace(/\D/g, ''); // Remove non-digits
+
+                    // Limit to 10 digits
+                    const truncatedRest = rest.slice(0, 10);
+
+                    setEditingMember({ ...editingMember, contact: prefix + truncatedRest });
+                  }}
+                  placeholder="e.g. +639123456789"
+                  maxLength={13}
                 />
-                <p className="text-xs text-gray-500">Must be 7-20 characters and start with a digit 1-9.</p>
+                <p className="text-xs text-gray-500">Must be exactly 10 digits after +63.</p>
               </div>
               <div className="space-y-2">
                 <Label htmlFor="edit-address">Address</Label>
                 <Input
                   id="edit-address"
                   value={editingMember.address}
-                  onChange={(e) => setEditingMember({...editingMember, address: e.target.value})}
+                  onChange={(e) => setEditingMember({ ...editingMember, address: e.target.value })}
                   placeholder="e.g. 123 Main Street, City, State 12345 (min 10 chars)"
                 />
                 <p className="text-xs text-gray-500">Must be at least 10 characters long.</p>
@@ -1110,7 +1158,7 @@ const Settings = ({ onBack }: SettingsProps) => {
                 <select
                   id="edit-role"
                   value={editingMember.role}
-                  onChange={(e) => setEditingMember({...editingMember, role: e.target.value as 'Admin' | 'Manager' | 'User'})}
+                  onChange={(e) => setEditingMember({ ...editingMember, role: e.target.value as 'Admin' | 'Manager' | 'User' })}
                   className="w-full px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
                 >
                   <option value="User">User</option>

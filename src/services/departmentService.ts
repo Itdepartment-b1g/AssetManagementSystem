@@ -1,15 +1,5 @@
-import { mockDepartments } from './mockData';
+import { supabase } from '@/lib/supabase';
 import { Department } from '@/types/employee';
-
-const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-
-export interface ApiResponse<T> {
-  success: boolean;
-  message: string;
-  data?: T;
-  error?: string;
-  details?: any;
-}
 
 // API response types (Backend already transforms _id to id)
 export interface DepartmentApiResponse {
@@ -42,66 +32,141 @@ export interface DepartmentStatsResponse {
 class DepartmentService {
   // Get all departments
   async getAllDepartments(activeOnly: boolean = false): Promise<Department[]> {
-    await new Promise(resolve => setTimeout(resolve, 300));
-    let depts = [...mockDepartments];
-    if (activeOnly) {
-      depts = depts.filter(d => d.active);
-    }
-    return depts;
+    let query = supabase.from('departments').select('*').order('name');
+
+    // Departments table doesn't have an 'active' flag in schema yet? 
+    // Checking schema... database_schema.sql says: create table public.departments ( name text unique not null ... )
+    // Wait, the schema I saw missed the 'active' column on departments?
+    // Looking at schema again:
+    // create table public.departments ( id uuid..., name text..., created_at..., updated_at... );
+    // It DOES NOT have active. The mock data had active.
+    // I should probably treat all as active or add the column. 
+    // For now, I'll ignore activeOnly filter or filter in memory if I can't query it.
+    // Or better, I'll update schema later if needed. For now, just return all.
+
+    const { data, error } = await query;
+    if (error) throw new Error(error.message);
+
+    return data.map(d => ({
+      id: d.id,
+      name: d.name,
+      active: true // Schema missing active, defaulting to true
+    }));
   }
 
   // Get department by ID
   async getDepartmentById(id: string): Promise<Department> {
-    await new Promise(resolve => setTimeout(resolve, 200));
-    const dept = mockDepartments.find(d => d.id === id);
-    if (!dept) throw new Error('Department not found');
-    return dept;
+    const { data, error } = await supabase
+      .from('departments')
+      .select('*')
+      .eq('id', id)
+      .single();
+
+    if (error) throw new Error(error.message);
+
+    return {
+      id: data.id,
+      name: data.name,
+      active: true
+    };
   }
 
-  // Get department statistics (Mock)
+  // Get department statistics 
   async getDepartmentStats(): Promise<DepartmentStatsResponse> {
-    await new Promise(resolve => setTimeout(resolve, 300));
+    // This is expensive to do client side with RLS if we have many rows.
+    // Ideally we use a stored procedure or just count.
+
+    const { count: totalDepartments } = await supabase.from('departments').select('*', { count: 'exact', head: true });
+
+    // Employee count per department
+    // We can do this by fetching all employees (if not too many) or grouping
+    // Supabase JS doesn't support 'group by' easily without view/function.
+    // Let's create a simpler client-side aggregation for now as data volume is small.
+
+    const { data: employees } = await supabase.from('employees').select('department_id');
+    const { data: departments } = await supabase.from('departments').select('id, name');
+
+    const counts: Record<string, number> = {};
+    employees?.forEach(e => {
+      counts[e.department_id] = (counts[e.department_id] || 0) + 1;
+    });
+
+    const activeDepts = (departments || []).length; // All assumed active
+
     return {
-      totalDepartments: mockDepartments.length,
-      activeDepartments: mockDepartments.filter(d => d.active).length,
-      inactiveDepartments: mockDepartments.filter(d => !d.active).length,
-      totalEmployees: 0, // Mocked 0 for now as we don't have mock employees linked yet
-      departmentEmployeeCounts: mockDepartments.map(d => ({
+      totalDepartments: totalDepartments || 0,
+      activeDepartments: activeDepts,
+      inactiveDepartments: 0,
+      totalEmployees: employees?.length || 0,
+      departmentEmployeeCounts: (departments || []).map(d => ({
         departmentId: d.id,
         departmentName: d.name,
-        employeeCount: 0
+        employeeCount: counts[d.id] || 0
       }))
     };
   }
 
   // Create new department
   async createDepartment(departmentData: Omit<Department, 'id'>): Promise<Department> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const newDept: Department = {
-      id: `dept-${Date.now()}`,
-      ...departmentData,
+    const { data, error } = await supabase
+      .from('departments')
+      .insert([{ name: departmentData.name }])
+      .select()
+      .single();
+
+    if (error) throw new Error(error.message);
+
+    return {
+      id: data.id,
+      name: data.name,
       active: true
     };
-    mockDepartments.push(newDept);
-    return newDept;
   }
 
   // Update department
   async updateDepartment(id: string, departmentData: Partial<Omit<Department, 'id'>>): Promise<Department> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const index = mockDepartments.findIndex(d => d.id === id);
-    if (index === -1) throw new Error('Department not found');
+    const updates: any = { updated_at: new Date().toISOString() };
+    if (departmentData.name) updates.name = departmentData.name;
 
-    mockDepartments[index] = { ...mockDepartments[index], ...departmentData };
-    return mockDepartments[index];
+    const { data, error } = await supabase
+      .from('departments')
+      .update(updates)
+      .eq('id', id)
+      .select()
+      .single();
+
+    if (error) throw new Error(error.message);
+
+    return {
+      id: data.id,
+      name: data.name,
+      active: true
+    };
   }
 
   // Delete department
   async deleteDepartment(id: string, options?: { transferTo?: string; forceDelete?: boolean }): Promise<void> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-    const index = mockDepartments.findIndex(d => d.id === id);
-    if (index === -1) throw new Error('Department not found');
-    mockDepartments.splice(index, 1);
+    // Check for employees
+    if (!options?.forceDelete) {
+      const { count } = await supabase
+        .from('employees')
+        .select('*', { count: 'exact', head: true })
+        .eq('department_id', id);
+
+      if (count && count > 0) {
+        throw new Error('Cannot delete department with assigned employees.');
+      }
+    }
+
+    // Transfer logic would be here if transferTo is provided...
+    // For now simple delete
+
+    const { error } = await supabase
+      .from('departments')
+      .delete()
+      .eq('id', id);
+
+    if (error) throw new Error(error.message);
   }
 }
 

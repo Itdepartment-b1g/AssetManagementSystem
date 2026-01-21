@@ -1,5 +1,5 @@
+import { supabase } from '@/lib/supabase';
 import { MaintenanceFormData } from '@/types/asset';
-import { mockAssets } from './mockData';
 
 export interface MaintenanceRecord {
   id: string;
@@ -49,37 +49,25 @@ interface ApiResponse<T> {
   error?: string;
 }
 
-class MaintenanceService {
-  // Helper to get all maintenance records from all assets
-  private getAllMockMaintenanceRecords(): MaintenanceRecord[] {
-    const allRecords: MaintenanceRecord[] = [];
-    mockAssets.forEach(asset => {
-      if (asset.maintenanceHistory) {
-        asset.maintenanceHistory.forEach(record => {
-          // Need to reconstruct the full record structure expected by UI
-          // mockData might have simplified structure, so we adapt it
-          const fullRecord: MaintenanceRecord = {
-            id: record.id,
-            asset: {
-              id: asset.id,
-              name: asset.assetName,
-              code: asset.newCode,
-              deviceId: asset.deviceId
-            },
-            dateOfRepair: record.dateOfRepair,
-            typeOfRepair: record.typeOfRepair || { id: 'unknown', name: 'Unknown' },
-            remarks: record.remarks,
-            repairPersonnel: record.repairPersonnel,
-            createdAt: record.createdAt || new Date().toISOString(),
-            updatedAt: new Date().toISOString()
-          };
-          allRecords.push(fullRecord);
-        });
-      }
-    });
-    return allRecords;
-  }
+// Helper to map DB record to MaintenanceRecord
+const mapMaintenanceRecord = (m: any): MaintenanceRecord => ({
+  id: m.id,
+  asset: {
+    id: m.asset?.id || '',
+    name: m.asset?.asset_name || '',
+    code: m.asset?.new_code || '',
+    deviceId: m.asset?.device_id || ''
+  },
+  dateOfRepair: m.date,
+  // Fallback for typeOfRepair as schema stores description, not FK
+  typeOfRepair: { id: 'manual', name: m.description || 'Unknown' },
+  remarks: m.description,
+  repairPersonnel: m.technician,
+  createdAt: m.created_at,
+  updatedAt: m.created_at // fallback
+});
 
+class MaintenanceService {
   // Get all maintenance records with filters
   async getAllMaintenance(filters: {
     asset?: string;
@@ -90,38 +78,62 @@ class MaintenanceService {
     page?: number;
     limit?: number;
   } = {}): Promise<MaintenanceResponse> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-
-    let records = this.getAllMockMaintenanceRecords();
+    let query = supabase.from('maintenance_records').select(`
+      *,
+      asset:assets(id, asset_name, new_code, device_id)
+    `, { count: 'exact' });
 
     // Apply filters
     if (filters.asset) {
-      records = records.filter(r => r.asset.id === filters.asset || r.asset.name.includes(filters.asset!));
+      // Filter by asset ID or text. Complex in Supabase without full text search setup.
+      // We will filter by ID if it looks like UUID, else we might not be able to filter efficiently on joined name.
+      // For MVP, if filter.asset is provided, we can try to filter on asset_id if it's a UUID.
+      // If it's a search string, we'll have to rely on client side or specific logic.
+      // The mock did: id === filters.asset || name.includes(filters.asset)
+      // Here, let's assume filtering by asset_id (common case)
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(filters.asset)) {
+        query = query.eq('asset_id', filters.asset);
+      }
     }
-    if (filters.type) {
-      records = records.filter(r => r.typeOfRepair.name === filters.type); // Simplistic match
-    }
+
     if (filters.personnel) {
-      records = records.filter(r => r.repairPersonnel.toLowerCase().includes(filters.personnel!.toLowerCase()));
+      query = query.ilike('technician', `%${filters.personnel}%`);
     }
     if (filters.startDate) {
-      records = records.filter(r => new Date(r.dateOfRepair) >= new Date(filters.startDate!));
+      query = query.gte('date', filters.startDate);
     }
     if (filters.endDate) {
-      records = records.filter(r => new Date(r.dateOfRepair) <= new Date(filters.endDate!));
+      query = query.lte('date', filters.endDate);
     }
 
     // Pagination
     const page = filters.page || 1;
     const limit = filters.limit || 10;
-    const totalRecords = records.length;
+    const from = (page - 1) * limit;
+    const to = from + limit - 1;
+
+    query = query.range(from, to).order('date', { ascending: false });
+
+    const { data, count, error } = await query;
+    if (error) throw new Error(error.message);
+
+    let records = data.map(mapMaintenanceRecord);
+
+    // Client-side filter for Asset Name if provided and not handled by DB (since we can't easily ILIKE joined table)
+    if (filters.asset && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(filters.asset)) {
+      records = records.filter(r => r.asset.name.toLowerCase().includes(filters.asset!.toLowerCase()));
+    }
+
+    // Client-side filter for Type (Description)
+    if (filters.type) {
+      records = records.filter(r => r.typeOfRepair.name === filters.type);
+    }
+
+    const totalRecords = count || 0;
     const totalPages = Math.ceil(totalRecords / limit);
 
-    const startIndex = (page - 1) * limit;
-    const paginatedRecords = records.slice(startIndex, startIndex + limit);
-
     return {
-      maintenances: paginatedRecords,
+      maintenances: records,
       pagination: {
         currentPage: page,
         totalPages,
@@ -135,31 +147,51 @@ class MaintenanceService {
 
   // Get maintenance history for specific asset
   async getAssetMaintenanceHistory(assetId: string): Promise<AssetMaintenanceResponse> {
-    await new Promise(resolve => setTimeout(resolve, 300));
+    const { data, count, error } = await supabase
+      .from('maintenance_records')
+      .select(`
+          *,
+          asset:assets(id, asset_name, new_code)
+        `, { count: 'exact' })
+      .eq('asset_id', assetId)
+      .order('date', { ascending: false });
 
-    const asset = mockAssets.find(a => a.id === assetId || a._id === assetId);
-    if (!asset) throw new Error('Asset not found');
+    if (error) throw new Error(error.message);
 
-    const records = this.getAllMockMaintenanceRecords().filter(r => r.asset.id === asset.id);
+    const records = data.map(mapMaintenanceRecord);
+
+    // Get asset details from the first record or fetch separately if no records
+    let assetDetails = records.length > 0 ? records[0].asset : null;
+    if (!assetDetails) {
+      const { data: a } = await supabase.from('assets').select('id, asset_name, new_code').eq('id', assetId).single();
+      if (a) assetDetails = { id: a.id, name: a.asset_name, code: a.new_code, deviceId: '' };
+      else throw new Error('Asset not found');
+    }
 
     return {
       asset: {
-        id: asset.id,
-        name: asset.assetName,
-        code: asset.newCode
+        id: assetDetails.id,
+        name: assetDetails.name,
+        code: assetDetails.code
       },
       maintenances: records,
-      totalRecords: records.length
+      totalRecords: count || 0
     };
   }
 
   // Get maintenance record by ID
   async getMaintenanceById(id: string): Promise<MaintenanceRecord> {
-    await new Promise(resolve => setTimeout(resolve, 300));
-    const records = this.getAllMockMaintenanceRecords();
-    const record = records.find(r => r.id === id);
-    if (!record) throw new Error('Maintenance record not found');
-    return record;
+    const { data, error } = await supabase
+      .from('maintenance_records')
+      .select(`
+          *,
+          asset:assets(id, asset_name, new_code, device_id)
+        `)
+      .eq('id', id)
+      .single();
+
+    if (error) throw new Error(error.message);
+    return mapMaintenanceRecord(data);
   }
 
   // Create new maintenance record
@@ -170,50 +202,19 @@ class MaintenanceService {
     remarks?: string;
     repairPersonnel: string;
   }): Promise<MaintenanceRecord> {
-    await new Promise(resolve => setTimeout(resolve, 600));
+    const { data, error } = await supabase.from('maintenance_records').insert([{
+      asset_id: maintenanceData.asset,
+      date: maintenanceData.dateOfRepair,
+      description: maintenanceData.remarks || maintenanceData.typeOfRepair, // Map remarks/type
+      technician: maintenanceData.repairPersonnel,
+      cost: 0 // Default cost
+    }]).select(`
+          *,
+          asset:assets(id, asset_name, new_code, device_id)
+    `).single();
 
-    const assetIndex = mockAssets.findIndex(a => a.id === maintenanceData.asset || a._id === maintenanceData.asset);
-    if (assetIndex === -1) throw new Error('Asset not found');
-
-    const newRecordId = `maint-${Date.now()}`;
-    const newHistoryItem = {
-      id: newRecordId,
-      dateOfRepair: maintenanceData.dateOfRepair,
-      typeOfRepair: { id: 'mock-type-id', name: maintenanceData.typeOfRepair }, // Mocking type object
-      remarks: maintenanceData.remarks,
-      repairPersonnel: maintenanceData.repairPersonnel,
-      createdAt: new Date().toISOString()
-    };
-
-    if (!mockAssets[assetIndex].maintenanceHistory) {
-      mockAssets[assetIndex].maintenanceHistory = [];
-    }
-
-    // Check if we need to update asset status? Maintenance usually puts asset mostly in Repairing often?
-    // But backend logic handles it.
-    // For now we just push the history.
-
-    // Note: TypeScript conflict might occur if mockAssets type is strict about maintenanceHistory items
-    // In mockData.ts, maintenanceHistory is inside Asset type.
-    // We assume it accepts objects compatible with what we push.
-    (mockAssets[assetIndex].maintenanceHistory as any[]).push(newHistoryItem);
-
-    const asset = mockAssets[assetIndex];
-    return {
-      id: newRecordId,
-      asset: {
-        id: asset.id,
-        name: asset.assetName,
-        code: asset.newCode,
-        deviceId: asset.deviceId
-      },
-      dateOfRepair: maintenanceData.dateOfRepair,
-      typeOfRepair: { id: 'mock-type-id', name: maintenanceData.typeOfRepair },
-      remarks: maintenanceData.remarks,
-      repairPersonnel: maintenanceData.repairPersonnel,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString()
-    };
+    if (error) throw new Error(error.message);
+    return mapMaintenanceRecord(data);
   }
 
   // Update maintenance record
@@ -224,63 +225,28 @@ class MaintenanceService {
     remarks?: string;
     repairPersonnel: string;
   }>): Promise<MaintenanceRecord> {
-    await new Promise(resolve => setTimeout(resolve, 500));
+    const updates: any = {};
+    if (maintenanceData.dateOfRepair) updates.date = maintenanceData.dateOfRepair;
+    if (maintenanceData.repairPersonnel) updates.technician = maintenanceData.repairPersonnel;
+    if (maintenanceData.remarks) updates.description = maintenanceData.remarks;
+    // Note: typeOfRepair logic is illustrative as schema uses description
 
-    // Find asset containing this record
-    let foundAssetIndex = -1;
-    let foundRecordIndex = -1;
+    const { data, error } = await supabase.from('maintenance_records')
+      .update(updates)
+      .eq('id', id)
+      .select(`
+          *,
+          asset:assets(id, asset_name, new_code, device_id)
+        `).single();
 
-    mockAssets.some((asset, aIdx) => {
-      if (asset.maintenanceHistory) {
-        const rIdx = asset.maintenanceHistory.findIndex(r => r.id === id);
-        if (rIdx !== -1) {
-          foundAssetIndex = aIdx;
-          foundRecordIndex = rIdx;
-          return true;
-        }
-      }
-      return false;
-    });
-
-    if (foundAssetIndex === -1) throw new Error('Maintenance record not found');
-
-    const record = mockAssets[foundAssetIndex].maintenanceHistory[foundRecordIndex];
-    const updatedRecord = {
-      ...record,
-      ...maintenanceData,
-      // If typeOfRepair is string, convert to object if needed, but mockData handles what it handles
-      typeOfRepair: maintenanceData.typeOfRepair ? { id: 'mock-updated', name: maintenanceData.typeOfRepair } : record.typeOfRepair
-    };
-
-    mockAssets[foundAssetIndex].maintenanceHistory[foundRecordIndex] = updatedRecord;
-
-    const asset = mockAssets[foundAssetIndex];
-    return {
-      id: record.id,
-      asset: {
-        id: asset.id,
-        name: asset.assetName,
-        code: asset.newCode,
-        deviceId: asset.deviceId
-      },
-      dateOfRepair: updatedRecord.dateOfRepair,
-      typeOfRepair: updatedRecord.typeOfRepair,
-      remarks: updatedRecord.remarks,
-      repairPersonnel: updatedRecord.repairPersonnel,
-      createdAt: updatedRecord.createdAt,
-      updatedAt: new Date().toISOString()
-    };
+    if (error) throw new Error(error.message);
+    return mapMaintenanceRecord(data);
   }
 
   // Delete maintenance record
   async deleteMaintenance(id: string): Promise<void> {
-    await new Promise(resolve => setTimeout(resolve, 500));
-
-    mockAssets.forEach(asset => {
-      if (asset.maintenanceHistory) {
-        asset.maintenanceHistory = asset.maintenanceHistory.filter(r => r.id !== id);
-      }
-    });
+    const { error } = await supabase.from('maintenance_records').delete().eq('id', id);
+    if (error) throw new Error(error.message);
   }
 
   // Format maintenance record for display
@@ -313,27 +279,31 @@ class MaintenanceService {
     topRepairTypes: Array<{ type: string; count: number }>;
     topPersonnel: Array<{ personnel: string; count: number }>;
   }> {
-    await new Promise(resolve => setTimeout(resolve, 500));
+    // For MVP, we fetch all (with limit) or aggregated data.
+    // Fetching basic stats efficiently requires tailored queries.
+    // We'll do a simple fetch of recent records and counts.
 
-    const records = this.getAllMockMaintenanceRecords();
-    const totalRecords = records.length;
+    // Total records
+    const { count: totalRecords } = await supabase.from('maintenance_records').select('*', { count: 'exact', head: true });
+
+    // Recent repairs (last 30 days)
     const lastMonth = new Date();
     lastMonth.setMonth(lastMonth.getMonth() - 1);
+    const { count: recentRepairs } = await supabase.from('maintenance_records')
+      .select('*', { count: 'exact', head: true })
+      .gte('date', lastMonth.toISOString());
 
-    const recentRepairs = records.filter(
-      record => new Date(record.dateOfRepair) >= lastMonth
-    ).length;
+    // Top Repair Types (group by description/type)
+    // Supabase JS doesn't support GROUP BY well. We'll fetch latest 100 records and aggregate.
+    const { data: records } = await supabase.from('maintenance_records').select('description, technician').limit(100);
 
-    // Count repair types
     const repairTypeCount: { [key: string]: number } = {};
     const personnelCount: { [key: string]: number } = {};
 
-    records.forEach(record => {
-      const type = record.typeOfRepair.name;
-      const personnel = record.repairPersonnel;
-
+    (records || []).forEach(r => {
+      const type = r.description || 'Unknown';
       repairTypeCount[type] = (repairTypeCount[type] || 0) + 1;
-      personnelCount[personnel] = (personnelCount[personnel] || 0) + 1;
+      personnelCount[r.technician] = (personnelCount[r.technician] || 0) + 1;
     });
 
     const topRepairTypes = Object.entries(repairTypeCount)
@@ -347,8 +317,8 @@ class MaintenanceService {
       .slice(0, 5);
 
     return {
-      totalRecords,
-      recentRepairs,
+      totalRecords: totalRecords || 0,
+      recentRepairs: recentRepairs || 0,
       topRepairTypes,
       topPersonnel
     };
@@ -356,4 +326,5 @@ class MaintenanceService {
 }
 
 // Export singleton instance
-export const maintenanceService = new MaintenanceService(); 
+export const maintenanceService = new MaintenanceService();
+export default maintenanceService;

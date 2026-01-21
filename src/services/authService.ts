@@ -1,4 +1,4 @@
-import { mockUsers } from './mockData';
+import { supabase } from '@/lib/supabase';
 import { User } from './userService';
 
 export interface LoginResponse {
@@ -25,69 +25,119 @@ export interface LoginResponse {
 class AuthService {
     // Login
     async login(email: string, password: string, rememberMe: boolean): Promise<LoginResponse> {
-        await new Promise(resolve => setTimeout(resolve, 800)); // Simulate network delay
+        try {
+            const { data, error } = await supabase.auth.signInWithPassword({
+                email,
+                password,
+            });
 
-        const user = mockUsers.find(u => u.email === email);
+            if (error) {
+                return {
+                    success: false,
+                    message: error.message,
+                    error: error.message
+                };
+            }
 
-        // For mock purposes, accept any password if user exists
-        // OR checking against a hardcoded "password" or something specific if needed
-        // Let's assume password check is "mock-pass" or just matched user for simplicity in dev
-        // But typically we might want to be able to login as different users. 
-        // Let's say if user exists, login succeeds for now.
+            if (data.user) {
+                // Fetch user profile to get role and extra details
+                const { data: profile, error: profileError } = await supabase
+                    .from('profiles')
+                    .select('*')
+                    .eq('id', data.user.id)
+                    .single();
 
-        if (user) {
-            return {
-                success: true,
-                message: 'Login successful',
-                data: {
-                    user: user,
-                    role: user.role,
-                    accessLevel: {
-                        permissions: user.role === 'Admin' ? ['all'] : ['read'], // Mock permissions
-                        dashboard: {},
-                        features: {}
+                // If profile doesn't exist yet (first login?), we might need to handle it.
+                // But normally registration creates it.
+                // Fallback to metadata if needed, or default 'User'
+
+                const role = profile?.role || 'User';
+                const fullName = profile?.full_name || data.user.email; // Fallback
+
+                // Construct User object compatible with our frontend interface
+                // Note: user._id in frontend is string, supabase is uuid string. Compatible.
+                const userObj: User = {
+                    _id: data.user.id,
+                    fullName: fullName,
+                    email: data.user.email || '',
+                    contact: profile?.contact || '',
+                    address: profile?.address || '',
+                    role: role as 'Admin' | 'Manager' | 'User',
+                    createdAt: data.user.created_at,
+                    updatedAt: data.user.updated_at || new Date().toISOString()
+                };
+
+                return {
+                    success: true,
+                    message: 'Login successful',
+                    data: {
+                        user: userObj,
+                        role: role,
+                        accessLevel: {
+                            permissions: role === 'Admin' ? ['all'] : ['read'],
+                            dashboard: {},
+                            features: {}
+                        },
+                        loginTime: new Date().toISOString(),
+                        sessionInfo: {
+                            rememberMe,
+                            expiresIn: data.session?.expires_in ? `${data.session.expires_in}` : '3600'
+                        }
                     },
-                    loginTime: new Date().toISOString(),
-                    sessionInfo: {
-                        rememberMe,
-                        expiresIn: '24h'
-                    }
-                },
-                token: 'mock-jwt-token'
-            };
-        } else {
+                    token: data.session?.access_token
+                };
+            }
+
             return {
                 success: false,
-                message: 'Invalid email or password',
-                error: 'Invalid credentials'
+                message: 'Login failed',
+                error: 'Unknown error during login'
+            };
+
+        } catch (err: any) {
+            console.error('Login exception:', err);
+            return {
+                success: false,
+                message: 'An unexpected error occurred',
+                error: err.message || 'Unexpected error'
             };
         }
     }
 
     // Logout
     async logout(): Promise<boolean> {
-        await new Promise(resolve => setTimeout(resolve, 500));
-        return true;
+        const { error } = await supabase.auth.signOut();
+        return !error;
     }
 
     // Check Auth Status
     async checkAuthStatus(): Promise<boolean> {
-        await new Promise(resolve => setTimeout(resolve, 300));
-        // In a real mock, we might check a simulated cookie or local state
-        // But since the UI relies on localStorage 'userDisplay' largely, 
-        // and this is called to verify session on backend, assume valid if called for now 
-        // or rely on what's in localStorage?
-        // Actually `isAuthenticated` in LoginForm calls this.
-        // If we want to simulate persistent login, we can return true.
-        return true;
+        const { data } = await supabase.auth.getSession();
+        return !!data.session;
     }
 
     // Get Current User (Me)
     async getCurrentUser(): Promise<User | null> {
-        await new Promise(resolve => setTimeout(resolve, 400));
-        // Return the first user or mock user based on "session"
-        // Since we don't have a specific session tracker in this class, let's return the first mock user (Admin)
-        return mockUsers[0];
+        const { data: { user } } = await supabase.auth.getUser();
+        if (!user) return null;
+
+        // Fetch profile
+        const { data: profile } = await supabase
+            .from('profiles')
+            .select('*')
+            .eq('id', user.id)
+            .single();
+
+        return {
+            _id: user.id,
+            fullName: profile?.full_name || user.email || 'Unknown',
+            email: user.email || '',
+            contact: profile?.contact || '',
+            address: profile?.address || '',
+            role: (profile?.role as 'Admin' | 'Manager' | 'User') || 'User',
+            createdAt: user.created_at,
+            updatedAt: profile?.updated_at || new Date().toISOString()
+        };
     }
 }
 

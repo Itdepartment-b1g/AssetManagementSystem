@@ -15,6 +15,8 @@ import { locationService } from '@/services/locationService';
 import { conditionService } from '@/services/conditionService';
 import { pendingRequestService } from '@/services/pendingRequestService';
 import { getCurrentUser, hasRole } from './LoginForm';
+import { employeeService } from '@/services/employeeService';
+import { departmentService } from '@/services/departmentService';
 
 interface BackendEmployee {
   id: string;
@@ -82,32 +84,34 @@ const DropdownManagement = ({
     );
   }
 
-  {isManager && (
-    <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-4">
-      <p className="text-yellow-800 text-sm">
-        Note: As a manager, your changes will require admin approval before taking effect.
-      </p>
-    </div>
-  )}
+  {
+    isManager && (
+      <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4 mb-4">
+        <p className="text-yellow-800 text-sm">
+          Note: As a manager, your changes will require admin approval before taking effect.
+        </p>
+      </div>
+    )
+  }
 
   const { toast } = useToast();
-  
+
   // Backend data states
-  const [backendEmployees, setBackendEmployees] = useState<BackendEmployee[]>([]);
-  const [backendDepartments, setBackendDepartments] = useState<BackendDepartment[]>([]);
-  
+  const [backendEmployees, setBackendEmployees] = useState<Employee[]>([]);
+  const [backendDepartments, setBackendDepartments] = useState<Department[]>([]);
+
   // Loading states
   const [employeesLoading, setEmployeesLoading] = useState(false);
   const [departmentsLoading, setDepartmentsLoading] = useState(false);
   const [operationLoading, setOperationLoading] = useState(false);
-  
+
   // Editing states
-  const [editingEmployee, setEditingEmployee] = useState<BackendEmployee | null>(null);
-  const [editingDepartment, setEditingDepartment] = useState<BackendDepartment | null>(null);
+  const [editingEmployee, setEditingEmployee] = useState<Employee | null>(null);
+  const [editingDepartment, setEditingDepartment] = useState<Department | null>(null);
   const [editingCondition, setEditingCondition] = useState<ConditionOption | null>(null);
   const [editingLocation, setEditingLocation] = useState<Location | null>(null);
   const [editingLegend, setEditingLegend] = useState<Legend | null>(null);
-  
+
   // New item states
   const [newEmployee, setNewEmployee] = useState({ name: '', email: '', contact: '+63', department: '' });
   const [newDepartment, setNewDepartment] = useState('');
@@ -131,8 +135,8 @@ const DropdownManagement = ({
   const [conditionsError, setConditionsError] = useState<string | null>(null);
 
   // Delete confirmation states
-  const [departmentToDelete, setDepartmentToDelete] = useState<BackendDepartment | null>(null);
-  const [employeeToDelete, setEmployeeToDelete] = useState<BackendEmployee | null>(null);
+  const [departmentToDelete, setDepartmentToDelete] = useState<Department | null>(null);
+  const [employeeToDelete, setEmployeeToDelete] = useState<Employee | null>(null);
   const [conditionToDelete, setConditionToDelete] = useState<ConditionOption | null>(null);
   const [locationToDelete, setLocationToDelete] = useState<Location | null>(null);
   const [legendToDelete, setLegendToDelete] = useState<Legend | null>(null);
@@ -141,14 +145,14 @@ const DropdownManagement = ({
   const [currentTab, setCurrentTab] = useState<string>('employees');
 
   // Mobile Tab Selector Component
-  const MobileTabSelector = ({ 
-    currentTab, 
-    onTabChange, 
-    employeeCount, 
-    departmentCount, 
-    conditionCount, 
-    locationCount, 
-    legendCount 
+  const MobileTabSelector = ({
+    currentTab,
+    onTabChange,
+    employeeCount,
+    departmentCount,
+    conditionCount,
+    locationCount,
+    legendCount
   }: {
     currentTab: string;
     onTabChange: (tab: string) => void;
@@ -189,6 +193,8 @@ const DropdownManagement = ({
     fetchLegends();
     fetchLocations();
     fetchConditions();
+    loadEmployees();
+    loadDepartments();
   }, []);
 
   const fetchLegends = async () => {
@@ -233,40 +239,13 @@ const DropdownManagement = ({
     }
   };
 
-  // API Base URL
-  const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-
-  // API Helper function
-  const apiCall = async (endpoint: string, options: RequestInit = {}) => {
-    try {
-      const response = await fetch(`${API_BASE}${endpoint}`, {
-        credentials: 'include', // Include cookies for authentication
-        headers: {
-          'Content-Type': 'application/json',
-          ...options.headers,
-        },
-        ...options,
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || `HTTP error! status: ${response.status}`);
-      }
-
-      return data;
-    } catch (error) {
-      console.error(`API Error (${endpoint}):`, error);
-      throw error;
-    }
-  };
-
   // Load employees from backend
   const loadEmployees = async () => {
     setEmployeesLoading(true);
     try {
-      const response = await apiCall('/employees');
-      setBackendEmployees(response.data.employees || []);
+      const data = await employeeService.getAllEmployees();
+      setBackendEmployees(data);
+      onEmployeeUpdate(data);
     } catch (error) {
       toast({
         title: "Error loading employees",
@@ -282,8 +261,9 @@ const DropdownManagement = ({
   const loadDepartments = async () => {
     setDepartmentsLoading(true);
     try {
-      const response = await apiCall('/departments');
-      setBackendDepartments(response.data.departments || []);
+      const data = await departmentService.getAllDepartments();
+      setBackendDepartments(data);
+      onDepartmentUpdate(data);
     } catch (error) {
       toast({
         title: "Error loading departments",
@@ -294,12 +274,6 @@ const DropdownManagement = ({
       setDepartmentsLoading(false);
     }
   };
-
-  // Load data on component mount
-  useEffect(() => {
-    loadEmployees();
-    loadDepartments();
-  }, []);
 
   // Employee CRUD Operations
   const handleAddEmployee = async () => {
@@ -315,11 +289,16 @@ const DropdownManagement = ({
     setOperationLoading(true);
     try {
       const isManager = hasRole('Manager');
+      const selectedDepartment = departments.find(d => d.id === newEmployee.department);
+
       const employeeData = {
         name: newEmployee.name,
         email: newEmployee.email,
         contact: newEmployee.contact,
-        department: newEmployee.department,
+        department: {
+          id: newEmployee.department,
+          name: selectedDepartment?.name || 'Unknown'
+        },
       };
 
       if (isManager) {
@@ -331,18 +310,15 @@ const DropdownManagement = ({
           variant: "default",
         });
       } else {
-        // Direct API call for admins
-        const response = await apiCall('/employees/create', {
-          method: 'POST',
-          body: JSON.stringify(employeeData),
-        });
+        // Direct call for admins
+        await employeeService.createEmployee(employeeData);
         toast({
           title: "Success",
-          description: response.message || "Employee created successfully",
+          description: "Employee created successfully",
           variant: "default",
         });
         await loadEmployees();
-        await loadDepartments();
+        await loadDepartments(); // Refresh departments to update counts if needed
       }
 
       setNewEmployee({ name: '', email: '', contact: '+63', department: '' });
@@ -363,19 +339,22 @@ const DropdownManagement = ({
     setOperationLoading(true);
     try {
       const isManager = hasRole('Manager');
+      const selectedDepartment = departments.find(d => d.name === editingEmployee.department.name); // editingEmployee.department might be object or string depending on previous loads?
+      // Wait, editingEmployee comes from backendEmployees which is Employee[].
+
       const updateData = {
         name: editingEmployee.name,
         email: editingEmployee.email,
         contact: editingEmployee.contact,
-        department: editingEmployee.department.name,
+        department: editingEmployee.department, // Keep existing department object
       };
 
       if (isManager) {
         // Submit as a pending request
         await pendingRequestService.updateDropdownRequest(
-          'employee', 
-          editingEmployee.id, 
-          updateData, 
+          'employee',
+          editingEmployee.id,
+          updateData,
           `Update employee: ${editingEmployee.name}`
         );
         toast({
@@ -384,14 +363,11 @@ const DropdownManagement = ({
           variant: "default",
         });
       } else {
-        // Direct API call for admins
-        const response = await apiCall(`/employees/${editingEmployee.id}`, {
-          method: 'PUT',
-          body: JSON.stringify(updateData),
-        });
+        // Direct call for admins
+        await employeeService.updateEmployee(editingEmployee.id, updateData);
         toast({
           title: "Success",
-          description: response.message || "Employee updated successfully",
+          description: "Employee updated successfully",
           variant: "default",
         });
         await loadEmployees();
@@ -424,13 +400,11 @@ const DropdownManagement = ({
           variant: "default",
         });
       } else {
-        // Direct API call for admins
-        const response = await apiCall(`/employees/${id}`, {
-          method: 'DELETE',
-        });
+        // Direct call for admins
+        await employeeService.deleteEmployee(id);
         toast({
           title: "Success",
-          description: response.message || "Employee deleted successfully",
+          description: "Employee deleted successfully",
           variant: "default",
         });
         await loadEmployees();
@@ -467,8 +441,8 @@ const DropdownManagement = ({
       if (isManager) {
         // Submit as a pending request
         await pendingRequestService.createDropdownRequest(
-          'department', 
-          { name: newDepartment.trim() }, 
+          'department',
+          { name: newDepartment.trim() },
           `Create new department: ${newDepartment.trim()}`
         );
         toast({
@@ -477,14 +451,11 @@ const DropdownManagement = ({
           variant: "default",
         });
       } else {
-        // Direct API call for admins
-        const response = await apiCall('/departments/create', {
-          method: 'POST',
-          body: JSON.stringify({ name: newDepartment.trim() }),
-        });
+        // Direct call for admins
+        await departmentService.createDepartment({ name: newDepartment.trim() });
         toast({
           title: "Success",
-          description: response.message || "Department created successfully",
+          description: "Department created successfully",
           variant: "default",
         });
         await loadDepartments();
@@ -512,9 +483,9 @@ const DropdownManagement = ({
       if (isManager) {
         // Submit as a pending request
         await pendingRequestService.updateDropdownRequest(
-          'department', 
-          editingDepartment.id, 
-          { name: editingDepartment.name }, 
+          'department',
+          editingDepartment.id,
+          { name: editingDepartment.name },
           `Update department: ${editingDepartment.name}`
         );
         toast({
@@ -523,18 +494,15 @@ const DropdownManagement = ({
           variant: "default",
         });
       } else {
-        // Direct API call for admins
-        const response = await apiCall(`/departments/${editingDepartment.id}`, {
-          method: 'PUT',
-          body: JSON.stringify({ name: editingDepartment.name }),
-        });
+        // Direct call for admins
+        await departmentService.updateDepartment(editingDepartment.id, { name: editingDepartment.name });
         toast({
           title: "Success",
-          description: response.message || "Department updated successfully",
+          description: "Department updated successfully",
           variant: "default",
         });
         await loadDepartments();
-        await loadEmployees();
+        await loadEmployees(); // Refresh likely needed for counts or consistency
       }
 
       setEditingDepartment(null);
@@ -553,12 +521,12 @@ const DropdownManagement = ({
     try {
       const isManager = hasRole('Manager');
       setDepartmentsLoading(true);
-      
+
       if (isManager) {
         // Submit as a pending request
         await pendingRequestService.deleteDropdownRequest(
-          'department', 
-          id, 
+          'department',
+          id,
           `Delete department: ${departmentToDelete?.name || 'Unknown'}`
         );
         toast({
@@ -567,22 +535,20 @@ const DropdownManagement = ({
           variant: "default",
         });
       } else {
-        // Direct API call for admins
-        await apiCall(`/departments/${id}`, { method: 'DELETE' });
-        
-        // Update backend departments state
-        setBackendDepartments(prev => prev.filter(dept => dept.id !== id));
-        
-        // Also update the local departments prop
+        // Direct call for admins
+        await departmentService.deleteDepartment(id);
+
+        // Update local status
         onDepartmentUpdate(departments.filter(dept => dept.id !== id));
-        
+        await loadDepartments();
+
         toast({
           title: "Success",
           description: `Department "${departmentToDelete?.name || 'Unknown'}" has been deleted successfully.`,
           variant: "default",
         });
       }
-      
+
       setDepartmentToDelete(null);
     } catch (error) {
       console.error('Error deleting department:', error);
@@ -614,8 +580,8 @@ const DropdownManagement = ({
       if (isManager) {
         // Submit as a pending request
         await pendingRequestService.createDropdownRequest(
-          'condition', 
-          { name: newCondition.trim() }, 
+          'condition',
+          { name: newCondition.trim() },
           `Create new condition: ${newCondition.trim()}`
         );
         toast({
@@ -624,14 +590,11 @@ const DropdownManagement = ({
           variant: "default",
         });
       } else {
-        // Direct API call for admins
-        const response = await apiCall('/conditions/create', {
-          method: 'POST',
-          body: JSON.stringify({ name: newCondition.trim() }),
-        });
+        // Direct call for admins
+        await conditionService.createCondition({ name: newCondition.trim(), active: true });
         toast({
           title: "Success",
-          description: response.message || "Condition created successfully",
+          description: "Condition created successfully",
           variant: "default",
         });
         await fetchConditions();
@@ -659,9 +622,9 @@ const DropdownManagement = ({
       if (isManager) {
         // Submit as a pending request
         await pendingRequestService.updateDropdownRequest(
-          'condition', 
-          editingCondition.id, 
-          { name: editingCondition.name }, 
+          'condition',
+          editingCondition.id,
+          { name: editingCondition.name },
           `Update condition: ${editingCondition.name}`
         );
         toast({
@@ -670,14 +633,11 @@ const DropdownManagement = ({
           variant: "default",
         });
       } else {
-        // Direct API call for admins
-        const response = await apiCall(`/conditions/${editingCondition.id}`, {
-          method: 'PUT',
-          body: JSON.stringify({ name: editingCondition.name }),
-        });
+        // Direct call for admins
+        await conditionService.updateCondition(editingCondition.id, { name: editingCondition.name });
         toast({
           title: "Success",
-          description: response.message || "Condition updated successfully",
+          description: "Condition updated successfully",
           variant: "default",
         });
         await fetchConditions();
@@ -703,8 +663,8 @@ const DropdownManagement = ({
       if (isManager) {
         // Submit as a pending request
         await pendingRequestService.deleteDropdownRequest(
-          'condition', 
-          id, 
+          'condition',
+          id,
           `Delete condition: ${conditionToDelete?.name || 'Unknown'}`
         );
         toast({
@@ -713,13 +673,11 @@ const DropdownManagement = ({
           variant: "default",
         });
       } else {
-        // Direct API call for admins
-        const response = await apiCall(`/conditions/${id}`, {
-          method: 'DELETE',
-        });
+        // Direct call for admins
+        await conditionService.deleteCondition(id);
         toast({
           title: "Success",
-          description: response.message || "Condition deleted successfully",
+          description: "Condition deleted successfully",
           variant: "default",
         });
         await fetchConditions();
@@ -751,12 +709,17 @@ const DropdownManagement = ({
     setOperationLoading(true);
     try {
       const isManager = hasRole('Manager');
+      const locationData = {
+        name: newLocation.name,
+        parentId: newLocation.parentId || undefined,
+        active: true
+      };
 
       if (isManager) {
         // Submit as a pending request
         await pendingRequestService.createDropdownRequest(
-          'location', 
-          newLocation, 
+          'location',
+          locationData,
           `Create new location: ${newLocation.name}`
         );
         toast({
@@ -765,14 +728,11 @@ const DropdownManagement = ({
           variant: "default",
         });
       } else {
-        // Direct API call for admins
-        const response = await apiCall('/locations/create', {
-          method: 'POST',
-          body: JSON.stringify(newLocation),
-        });
+        // Direct call for admins
+        await locationService.createLocation(locationData);
         toast({
           title: "Success",
-          description: response.message || "Location created successfully",
+          description: "Location created successfully",
           variant: "default",
         });
         await fetchLocations();
@@ -796,13 +756,17 @@ const DropdownManagement = ({
     setOperationLoading(true);
     try {
       const isManager = hasRole('Manager');
+      const updateData = {
+        name: editingLocation.name,
+        parentId: editingLocation.parentId || undefined
+      };
 
       if (isManager) {
         // Submit as a pending request
         await pendingRequestService.updateDropdownRequest(
-          'location', 
-          editingLocation.id, 
-          editingLocation, 
+          'location',
+          editingLocation.id,
+          updateData,
           `Update location: ${editingLocation.name}`
         );
         toast({
@@ -811,14 +775,11 @@ const DropdownManagement = ({
           variant: "default",
         });
       } else {
-        // Direct API call for admins
-        const response = await apiCall(`/locations/${editingLocation.id}`, {
-          method: 'PUT',
-          body: JSON.stringify(editingLocation),
-        });
+        // Direct call for admins
+        await locationService.updateLocation(editingLocation.id, updateData);
         toast({
           title: "Success",
-          description: response.message || "Location updated successfully",
+          description: "Location updated successfully",
           variant: "default",
         });
         await fetchLocations();
@@ -844,8 +805,8 @@ const DropdownManagement = ({
       if (isManager) {
         // Submit as a pending request
         await pendingRequestService.deleteDropdownRequest(
-          'location', 
-          id, 
+          'location',
+          id,
           `Delete location: ${locationToDelete?.name || 'Unknown'}`
         );
         toast({
@@ -854,13 +815,11 @@ const DropdownManagement = ({
           variant: "default",
         });
       } else {
-        // Direct API call for admins
-        const response = await apiCall(`/locations/${id}`, {
-          method: 'DELETE',
-        });
+        // Direct call for admins
+        await locationService.deleteLocation(id);
         toast({
           title: "Success",
-          description: response.message || "Location deleted successfully",
+          description: "Location deleted successfully",
           variant: "default",
         });
         await fetchLocations();
@@ -880,10 +839,10 @@ const DropdownManagement = ({
 
   // Legend CRUD Operations
   const handleAddLegend = async () => {
-    if (!newLegend.name.trim()) {
+    if (!newLegend.name.trim() || !newLegend.color) {
       toast({
         title: "Validation Error",
-        description: "Please enter a legend name",
+        description: "Please enter a legend name and select a color",
         variant: "destructive",
       });
       return;
@@ -892,12 +851,17 @@ const DropdownManagement = ({
     setOperationLoading(true);
     try {
       const isManager = hasRole('Manager');
+      const legendData = {
+        name: newLegend.name,
+        color: newLegend.color,
+        active: true
+      };
 
       if (isManager) {
         // Submit as a pending request
         await pendingRequestService.createDropdownRequest(
-          'legend', 
-          newLegend, 
+          'legend',
+          legendData,
           `Create new legend: ${newLegend.name}`
         );
         toast({
@@ -906,17 +870,16 @@ const DropdownManagement = ({
           variant: "default",
         });
       } else {
-        // Direct API call for admins
-        const response = await apiCall('/legends/create', {
-          method: 'POST',
-          body: JSON.stringify(newLegend),
-        });
+        // Direct call for admins
+        await legendService.createLegend(legendData);
         toast({
           title: "Success",
-          description: response.message || "Legend created successfully",
+          description: "Legend created successfully",
           variant: "default",
         });
         await fetchLegends();
+        // Notify parent to refresh legends
+        onLegendUpdate(await legendService.getAllLegends());
       }
 
       setNewLegend({ name: '', color: '#3b82f6' });
@@ -937,13 +900,17 @@ const DropdownManagement = ({
     setOperationLoading(true);
     try {
       const isManager = hasRole('Manager');
+      const updateData = {
+        name: editingLegend.name,
+        color: editingLegend.color
+      };
 
       if (isManager) {
         // Submit as a pending request
         await pendingRequestService.updateDropdownRequest(
-          'legend', 
-          editingLegend.id, 
-          editingLegend, 
+          'legend',
+          editingLegend.id,
+          updateData,
           `Update legend: ${editingLegend.name}`
         );
         toast({
@@ -952,17 +919,16 @@ const DropdownManagement = ({
           variant: "default",
         });
       } else {
-        // Direct API call for admins
-        const response = await apiCall(`/legends/${editingLegend.id}`, {
-          method: 'PUT',
-          body: JSON.stringify(editingLegend),
-        });
+        // Direct call for admins
+        await legendService.updateLegend(editingLegend.id, updateData);
         toast({
           title: "Success",
-          description: response.message || "Legend updated successfully",
+          description: "Legend updated successfully",
           variant: "default",
         });
         await fetchLegends();
+        // Notify parent
+        onLegendUpdate(await legendService.getAllLegends());
       }
 
       setEditingLegend(null);
@@ -985,8 +951,8 @@ const DropdownManagement = ({
       if (isManager) {
         // Submit as a pending request
         await pendingRequestService.deleteDropdownRequest(
-          'legend', 
-          id, 
+          'legend',
+          id,
           `Delete legend: ${legendToDelete?.name || 'Unknown'}`
         );
         toast({
@@ -995,16 +961,16 @@ const DropdownManagement = ({
           variant: "default",
         });
       } else {
-        // Direct API call for admins
-        const response = await apiCall(`/legends/${id}`, {
-          method: 'DELETE',
-        });
+        // Direct call for admins
+        await legendService.deleteLegend(id);
         toast({
           title: "Success",
-          description: response.message || "Legend deleted successfully",
+          description: "Legend deleted successfully",
           variant: "default",
         });
         await fetchLegends();
+        // Notify parent
+        onLegendUpdate(await legendService.getAllLegends());
       }
 
       setLegendToDelete(null);
@@ -1021,32 +987,37 @@ const DropdownManagement = ({
 
   return (
     <div className="space-y-6">
-      <Card>
-        <CardHeader>
-          <div className="flex items-center gap-4">
-            <Button variant="outline" onClick={onBack}>
-              <ArrowLeft className="w-4 h-4" />
-            </Button>
+      <div className="bg-white rounded-xl border border-zinc-200 shadow-sm overflow-hidden">
+        <Tabs value={currentTab} onValueChange={setCurrentTab} className="w-full">
+          {/* Header & Tabs */}
+          <div className="border-b border-zinc-100 px-6 py-4 flex flex-col md:flex-row gap-4 justify-between items-center">
             <div>
-              <CardTitle>Dropdown Management</CardTitle>
-              <CardDescription>Manage employees, departments, and condition options</CardDescription>
+              <h2 className="text-lg font-bold text-zinc-900">Manage System Data</h2>
+              <p className="text-sm text-zinc-500">Configure employees, locations, and asset categories</p>
             </div>
-          </div>
-        </CardHeader>
-        <CardContent>
-          <Tabs value={currentTab} onValueChange={setCurrentTab} className="space-y-4">
+
             {/* Desktop Tabs */}
-            <TabsList className="hidden md:grid w-full grid-cols-5">
-              <TabsTrigger value="employees">Employees ({backendEmployees.length})</TabsTrigger>
-              <TabsTrigger value="departments">Departments ({backendDepartments.length})</TabsTrigger>
-              <TabsTrigger value="conditions">Conditions</TabsTrigger>
-              <TabsTrigger value="locations">Locations</TabsTrigger>
-              <TabsTrigger value="legends">Legends</TabsTrigger>
+            <TabsList className="hidden md:inline-flex bg-zinc-100/50 p-1 rounded-xl">
+              <TabsTrigger value="employees" className="rounded-lg px-4 py-2 text-sm font-medium data-[state=active]:bg-white data-[state=active]:text-indigo-600 data-[state=active]:shadow-sm transition-all">
+                Employees ({backendEmployees.length})
+              </TabsTrigger>
+              <TabsTrigger value="departments" className="rounded-lg px-4 py-2 text-sm font-medium data-[state=active]:bg-white data-[state=active]:text-indigo-600 data-[state=active]:shadow-sm transition-all">
+                Departments ({backendDepartments.length})
+              </TabsTrigger>
+              <TabsTrigger value="conditions" className="rounded-lg px-4 py-2 text-sm font-medium data-[state=active]:bg-white data-[state=active]:text-indigo-600 data-[state=active]:shadow-sm transition-all">
+                Conditions
+              </TabsTrigger>
+              <TabsTrigger value="locations" className="rounded-lg px-4 py-2 text-sm font-medium data-[state=active]:bg-white data-[state=active]:text-indigo-600 data-[state=active]:shadow-sm transition-all">
+                Locations
+              </TabsTrigger>
+              <TabsTrigger value="legends" className="rounded-lg px-4 py-2 text-sm font-medium data-[state=active]:bg-white data-[state=active]:text-indigo-600 data-[state=active]:shadow-sm transition-all">
+                Legends
+              </TabsTrigger>
             </TabsList>
 
             {/* Mobile Dropdown */}
-            <div className="md:hidden">
-              <MobileTabSelector 
+            <div className="md:hidden w-full">
+              <MobileTabSelector
                 currentTab={currentTab}
                 onTabChange={setCurrentTab}
                 employeeCount={backendEmployees.length}
@@ -1056,6 +1027,9 @@ const DropdownManagement = ({
                 legendCount={legends.length}
               />
             </div>
+          </div>
+
+          <div className="p-6">
 
             <TabsContent value="employees">
               <div className="space-y-4">
@@ -1092,28 +1066,20 @@ const DropdownManagement = ({
                           value={newEmployee.contact}
                           onChange={(e) => {
                             let value = e.target.value;
-                            
-                            // Always ensure it starts with +63
+
+                            // Ensure prefix
                             if (!value.startsWith('+63')) {
-                              // If user tries to delete +63, restore it
-                              if (value.length < 3) {
-                                value = '+63';
-                              } else {
-                                // Extract everything after +63 and clean it
-                                const afterPrefix = value.replace(/^\+?63?/, '');
-                                // Remove any non-digit characters except spaces, hyphens, parentheses
-                                const cleanNumber = afterPrefix.replace(/[^\d\s\-\(\)]/g, '');
-                                value = '+63' + cleanNumber;
-                              }
-                            } else {
-                              // Extract the part after +63
-                              const afterPrefix = value.substring(3);
-                              // Remove any non-digit characters except spaces, hyphens, parentheses
-                              const cleanNumber = afterPrefix.replace(/[^\d\s\-\(\)]/g, '');
-                              value = '+63' + cleanNumber;
+                              value = '+63' + value.replace(/^\+?63?/, '');
                             }
-                            
-                            setNewEmployee({ ...newEmployee, contact: value });
+
+                            // Clean and limit length
+                            const prefix = '+63';
+                            const rest = value.substring(3).replace(/\D/g, ''); // Remove non-digits
+
+                            // Limit to 10 digits
+                            const truncatedRest = rest.slice(0, 10);
+
+                            setNewEmployee({ ...newEmployee, contact: prefix + truncatedRest });
                           }}
                           placeholder="+639123456789"
                           disabled={operationLoading}
@@ -1121,8 +1087,8 @@ const DropdownManagement = ({
                       </div>
                       <div>
                         <Label htmlFor="empDept">Department *</Label>
-                        <Select 
-                          value={newEmployee.department} 
+                        <Select
+                          value={newEmployee.department}
                           onValueChange={(value) => setNewEmployee({ ...newEmployee, department: value })}
                           disabled={operationLoading}
                         >
@@ -1131,7 +1097,7 @@ const DropdownManagement = ({
                           </SelectTrigger>
                           <SelectContent>
                             {backendDepartments.map((dept) => (
-                              <SelectItem key={dept.id} value={dept.name}>
+                              <SelectItem key={dept.id} value={dept.id}>
                                 {dept.name} ({dept.employeeCount} employees)
                               </SelectItem>
                             ))}
@@ -1139,8 +1105,8 @@ const DropdownManagement = ({
                         </Select>
                       </div>
                     </div>
-                    <Button 
-                      className="mt-4" 
+                    <Button
+                      className="mt-4"
                       onClick={handleAddEmployee}
                       disabled={operationLoading}
                     >
@@ -1201,28 +1167,20 @@ const DropdownManagement = ({
                                 value={editingEmployee.contact}
                                 onChange={(e) => {
                                   let value = e.target.value;
-                                  
-                                  // Always ensure it starts with +63
+
+                                  // Ensure prefix
                                   if (!value.startsWith('+63')) {
-                                    // If user tries to delete +63, restore it
-                                    if (value.length < 3) {
-                                      value = '+63';
-                                    } else {
-                                      // Extract everything after +63 and clean it
-                                      const afterPrefix = value.replace(/^\+?63?/, '');
-                                      // Remove any non-digit characters except spaces, hyphens, parentheses
-                                      const cleanNumber = afterPrefix.replace(/[^\d\s\-\(\)]/g, '');
-                                      value = '+63' + cleanNumber;
-                                    }
-                                  } else {
-                                    // Extract the part after +63
-                                    const afterPrefix = value.substring(3);
-                                    // Remove any non-digit characters except spaces, hyphens, parentheses
-                                    const cleanNumber = afterPrefix.replace(/[^\d\s\-\(\)]/g, '');
-                                    value = '+63' + cleanNumber;
+                                    value = '+63' + value.replace(/^\+?63?/, '');
                                   }
-                                  
-                                  setEditingEmployee({ ...editingEmployee, contact: value });
+
+                                  // Clean and limit length
+                                  const prefix = '+63';
+                                  const rest = value.substring(3).replace(/\D/g, ''); // Remove non-digits
+
+                                  // Limit to 10 digits
+                                  const truncatedRest = rest.slice(0, 10);
+
+                                  setEditingEmployee({ ...editingEmployee, contact: prefix + truncatedRest });
                                 }}
                                 disabled={operationLoading}
                               />
@@ -1232,10 +1190,10 @@ const DropdownManagement = ({
                           </TableCell>
                           <TableCell>
                             {editingEmployee?.id === employee.id ? (
-                              <Select 
-                                value={editingEmployee.department.name} 
-                                onValueChange={(value) => setEditingEmployee({ 
-                                  ...editingEmployee, 
+                              <Select
+                                value={editingEmployee.department.name}
+                                onValueChange={(value) => setEditingEmployee({
+                                  ...editingEmployee,
                                   department: { ...editingEmployee.department, name: value }
                                 })}
                                 disabled={operationLoading}
@@ -1258,8 +1216,8 @@ const DropdownManagement = ({
                           <TableCell>
                             <div className="flex space-x-2">
                               {editingEmployee?.id === employee.id ? (
-                                <Button 
-                                  size="sm" 
+                                <Button
+                                  size="sm"
                                   onClick={handleUpdateEmployee}
                                   disabled={operationLoading}
                                 >
@@ -1299,7 +1257,7 @@ const DropdownManagement = ({
                                   </AlertDialogHeader>
                                   <AlertDialogFooter>
                                     <AlertDialogCancel onClick={() => setEmployeeToDelete(null)}>No</AlertDialogCancel>
-                                    <AlertDialogAction 
+                                    <AlertDialogAction
                                       onClick={() => handleDeleteEmployee(employee.id, employee.name)}
                                       className="bg-red-600 hover:bg-red-700"
                                     >
@@ -1332,7 +1290,7 @@ const DropdownManagement = ({
                         placeholder="Department name"
                         disabled={operationLoading}
                       />
-                      <Button 
+                      <Button
                         onClick={handleAddDepartment}
                         disabled={operationLoading}
                       >
@@ -1383,8 +1341,8 @@ const DropdownManagement = ({
                           <TableCell>
                             <div className="flex space-x-2">
                               {editingDepartment?.id === department.id ? (
-                                <Button 
-                                  size="sm" 
+                                <Button
+                                  size="sm"
                                   onClick={handleUpdateDepartment}
                                   disabled={operationLoading}
                                 >
@@ -1424,7 +1382,7 @@ const DropdownManagement = ({
                                   </AlertDialogHeader>
                                   <AlertDialogFooter>
                                     <AlertDialogCancel onClick={() => setDepartmentToDelete(null)}>No</AlertDialogCancel>
-                                    <AlertDialogAction 
+                                    <AlertDialogAction
                                       onClick={() => handleDeleteDepartment(department.id)}
                                       className="bg-red-600 hover:bg-red-700"
                                     >
@@ -1448,9 +1406,9 @@ const DropdownManagement = ({
                 {conditionsError && (
                   <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">
                     <strong>Error:</strong> {conditionsError}
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
+                    <Button
+                      variant="outline"
+                      size="sm"
                       className="ml-2"
                       onClick={fetchConditions}
                     >
@@ -1458,7 +1416,7 @@ const DropdownManagement = ({
                     </Button>
                   </div>
                 )}
-                
+
                 <Card>
                   <CardHeader>
                     <CardTitle>Add New Condition</CardTitle>
@@ -1543,7 +1501,7 @@ const DropdownManagement = ({
                                   </AlertDialogHeader>
                                   <AlertDialogFooter>
                                     <AlertDialogCancel onClick={() => setConditionToDelete(null)}>No</AlertDialogCancel>
-                                    <AlertDialogAction 
+                                    <AlertDialogAction
                                       onClick={() => handleDeleteCondition(condition.id)}
                                       className="bg-red-600 hover:bg-red-700"
                                     >
@@ -1567,9 +1525,9 @@ const DropdownManagement = ({
                 {locationsError && (
                   <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">
                     <strong>Error:</strong> {locationsError}
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
+                    <Button
+                      variant="outline"
+                      size="sm"
                       className="ml-2"
                       onClick={fetchLocations}
                     >
@@ -1577,7 +1535,7 @@ const DropdownManagement = ({
                     </Button>
                   </div>
                 )}
-                
+
                 <Card>
                   <CardHeader>
                     <CardTitle>Add New Location</CardTitle>
@@ -1646,7 +1604,7 @@ const DropdownManagement = ({
                               <span className={location.parentId ? 'text-gray-700' : 'text-gray-400 italic'}>
                                 {location.parentId || 'Root level'}
                               </span>
-                              
+
                             )}
                           </TableCell>
                           <TableCell>
@@ -1683,7 +1641,7 @@ const DropdownManagement = ({
                                   </AlertDialogHeader>
                                   <AlertDialogFooter>
                                     <AlertDialogCancel onClick={() => setLocationToDelete(null)}>No</AlertDialogCancel>
-                                    <AlertDialogAction 
+                                    <AlertDialogAction
                                       onClick={() => handleDeleteLocation(location.id)}
                                       className="bg-red-600 hover:bg-red-700"
                                     >
@@ -1714,9 +1672,9 @@ const DropdownManagement = ({
                 {legendsError && (
                   <div className="bg-red-50 border border-red-200 text-red-700 px-4 py-3 rounded">
                     <strong>Error:</strong> {legendsError}
-                    <Button 
-                      variant="outline" 
-                      size="sm" 
+                    <Button
+                      variant="outline"
+                      size="sm"
                       className="ml-2"
                       onClick={fetchLegends}
                     >
@@ -1724,7 +1682,7 @@ const DropdownManagement = ({
                     </Button>
                   </div>
                 )}
-                
+
                 <Card>
                   <CardHeader>
                     <CardTitle>Add Legend</CardTitle>
@@ -1830,7 +1788,7 @@ const DropdownManagement = ({
                                   </AlertDialogHeader>
                                   <AlertDialogFooter>
                                     <AlertDialogCancel onClick={() => setLegendToDelete(null)}>No</AlertDialogCancel>
-                                    <AlertDialogAction 
+                                    <AlertDialogAction
                                       onClick={() => handleDeleteLegend(legend.id)}
                                       className="bg-red-600 hover:bg-red-700"
                                     >
@@ -1855,9 +1813,9 @@ const DropdownManagement = ({
                 )}
               </div>
             </TabsContent>
-          </Tabs>
-        </CardContent>
-      </Card>
+          </div>
+        </Tabs>
+      </div>
     </div>
   );
 };
